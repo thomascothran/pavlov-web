@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pavlov-web assessment</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfaf7; --fg: #22211f; --muted: #66625b; --line: #dcd8cf; --panel: #f2efe8;
+    --crit: #a3211b; --high: #a65a00; --med: #2f5f8a; --low: #66625b; --link: #1f5c8b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1917; --fg: #e8e5de; --muted: #a5a097; --line: #3a3833; --panel: #24221f;
+      --crit: #ff8a80; --high: #f3b05f; --med: #8dbde6; --low: #a5a097; --link: #8dbde6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 24px 96px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 4px; }
+  h2 { font-size: 1.4rem; margin: 56px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.08rem; line-height: 1.4; margin: 36px 0 6px; }
+  p, ul, ol { margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  a { color: var(--link); }
+  .meta, .where { color: var(--muted); font-size: .9rem; }
+  .where { margin-bottom: 10px; }
+  code { font: .88em ui-monospace, monospace; background: var(--panel); padding: 1px 4px; border-radius: 3px; overflow-wrap: anywhere; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; overflow-x: auto; margin: 0 0 14px; }
+  pre code { background: none; padding: 0; overflow-wrap: normal; }
+  .scroll { overflow-x: auto; margin-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .sev { font-weight: 700; white-space: nowrap; }
+  .critical { color: var(--crit); } .high { color: var(--high); } .medium { color: var(--med); } .low { color: var(--low); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>pavlov-web assessment</h1>
+<p class="meta">Commit <code>69b062b</code>, reviewed 23 December 2026. Covers the library in <code>modules/pavlov-web</code>, the example app, the tests, and the build and release setup.</p>
+
+<h2 id="verdict">Verdict</h2>
+<p><strong>Not ready for real use yet.</strong> The design is sound and the code is small, but several main paths fail when they meet a real browser:</p>
+<ul>
+  <li>In ClojureScript builds, the fetch handler reports an error for every real HTTP response, including a valid 200.</li>
+  <li>The WebSocket stops reconnecting after one failed attempt, so any outage longer than about a quarter of a second disconnects the page until it is reloaded.</li>
+  <li>One DOM operation that throws permanently stops all later DOM updates on the page.</li>
+  <li>The example server, which is the only guide to server-side use, lets any website run script in connected users' pages.</li>
+</ul>
+<p>All existing suites pass: 33 JVM tests, 103 ClojureScript tests, and 85 + 18 Squint tests. They miss these bugs because the fakes behave differently from the browser. The fake response has a <code>json</code> function that ignores <code>this</code>, and the reconnect tests send in the <code>disconnected</code> event by hand, although the real transport never sends it after a failed connection.</p>
+
+<h2 id="order">Suggested order of work</h2>
+<ol>
+  <li><strong>Fix the small, certain bugs:</strong> <a href="#f1">1</a>, <a href="#f5">5</a>, <a href="#f11">11</a>, <a href="#f12">12</a>. Each is a change of a few lines.</li>
+  <li><strong>Fix the connection lifecycle as one piece:</strong> <a href="#f2">2</a>, <a href="#f6">6</a>, <a href="#f7">7</a>. All three come from the transport tracking a socket only once it has opened.</li>
+  <li><strong>Move DOM writes and socket sends out of bthreads</strong> and into subscribers, as fetch already does. This fixes <a href="#f3">3</a> and is the natural place to handle <a href="#f8">8</a>.</li>
+  <li><strong>Settle the trust boundary</strong> (<a href="#f4">4</a>) before anyone copies the example, and remove payload logging (<a href="#f10">10</a>).</li>
+  <li><strong>Run a real browser in CI.</strong> A smoke test already exists but CI does not run it, and it covers only the Squint build.</li>
+</ol>
+
+<h2 id="summary">All findings</h2>
+<p>"Chrome" means reproduced in Chrome 159. "Test" means reproduced in a Node or JVM script against the real library code. "Read" means found by reading the source and not run.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>#</th><th>Finding</th><th>Severity</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><a href="#f1">Fetch fails on every real response</a></td><td class="sev critical">Critical</td><td>Chrome</td></tr>
+<tr><td>2</td><td><a href="#f2">Reconnect stops after one failed attempt</a></td><td class="sev critical">Critical</td><td>Chrome</td></tr>
+<tr><td>3</td><td><a href="#f3">One bad DOM op stops all DOM updates</a></td><td class="sev critical">Critical</td><td>Test</td></tr>
+<tr><td>4</td><td><a href="#f4">Clients can submit any event to the server (example)</a></td><td class="sev critical">Critical</td><td>Chrome</td></tr>
+<tr><td>5</td><td><a href="#f5">Zero-argument <code>make-dom-op-bthread</code> never works</a></td><td class="sev high">High</td><td>Chrome</td></tr>
+<tr><td>6</td><td><a href="#f6">Pages restored with the Back button stay disconnected</a></td><td class="sev high">High</td><td>Chrome</td></tr>
+<tr><td>7</td><td><a href="#f7">Cleanup can leave a live socket behind</a></td><td class="sev high">High</td><td>Test</td></tr>
+<tr><td>8</td><td><a href="#f8">Outbound events are lost without notice</a></td><td class="sev high">High</td><td>Test</td></tr>
+<tr><td>9</td><td><a href="#f9">Submitted form values are wrong</a></td><td class="sev high">High</td><td>Test</td></tr>
+<tr><td>10</td><td><a href="#f10">Every message is logged to the console</a></td><td class="sev high">High</td><td>Chrome</td></tr>
+<tr><td>11</td><td><a href="#f11">Customising <code>:prevent-default?</code> breaks form submits</a></td><td class="sev high">High</td><td>Test</td></tr>
+<tr><td>12</td><td><a href="#f12">Leaving out the "optional" codec breaks the connection</a></td><td class="sev high">High</td><td>Test</td></tr>
+<tr><td>13</td><td><a href="#f13">Reordering children deletes the ones not listed</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
+<tr><td>14</td><td><a href="#f14">Non-JSON responses lose their status</a></td><td class="sev medium">Medium</td><td>Chrome</td></tr>
+<tr><td>15</td><td><a href="#f15">DOM listeners cannot be removed</a></td><td class="sev medium">Medium</td><td>Read</td></tr>
+<tr><td>16</td><td><a href="#f16">Custom DOM events are never redirected</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
+<tr><td>17</td><td><a href="#f17">Debounced input arrives after the submit it preceded</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
+<tr><td>18</td><td><a href="#f18">Dead connections go unnoticed</a></td><td class="sev medium">Medium</td><td>Read</td></tr>
+<tr><td>19</td><td><a href="#f19">Concurrent first visitors start duplicate runtimes (example)</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
+<tr><td>20</td><td><a href="#f20">Smaller issues</a></td><td class="sev low">Low</td><td>Mixed</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="critical">Critical</h2>
+
+<h3 id="f1">1. Fetch fails on every real response</h3>
+<p class="where"><code>web/fetch.cljc:54</code></p>
+<p><code>((.-json response))</code> reads the method and then calls it without its object. A real <code>Response</code> rejects that call. The README example therefore always produces the error event:</p>
+<pre><code>GET /data.json (200, valid JSON)
+{:type :error, :request/id "1",
+ :error {:message "Failed to execute 'json' on 'Response': Illegal invocation"}}</code></pre>
+<p>Squint is not affected, because it compiles the same form to <code>response.json()</code>.</p>
+<p><strong>Fix:</strong> use <code>(.json response)</code>, and test with a real <code>js/Response</code>, which Node provides.</p>
+
+<h3 id="f2">2. Reconnect stops after one failed attempt</h3>
+<p class="where"><code>web/server/websocket.cljs:78-81, 94-122</code></p>
+<p>The transport stores a socket only in <code>onopen</code>. The error and close handlers ignore any socket that is not the stored one, so a socket that never opens reports nothing. The reconnect manager waits for a <code>disconnected</code> event that never comes.</p>
+<ul>
+  <li>If the first connection fails, no retry is ever scheduled.</li>
+  <li>After a drop, there is exactly one retry, 250&nbsp;ms later. The 1, 5 and 10 second delays are never reached.</li>
+</ul>
+<p>In Chrome, I stopped the example server, waited three seconds, and restarted it. Fifteen seconds after it came back, the page had made only that one failed retry. An ordinary deploy would disconnect every open page.</p>
+<p><strong>Fix:</strong> track the socket from the moment it is created, and report <code>disconnected</code> once per attempt when it closes, whether or not it opened. The bridge already handles a repeated <code>disconnected</code> safely.</p>
+
+<h3 id="f3">3. One bad DOM op stops all DOM updates</h3>
+<p class="where"><code>web/dom/op.cljc:120-130</code>, <code>web/dom.cljc:30-32</code></p>
+<p><code>-run-ops!</code> logs an error and rethrows it inside a bthread. Pavlov core responds by retiring that bthread for good, while the rest of the program carries on. The page still accepts clicks and messages, but nothing on it changes again.</p>
+<p>I sent one op with a method that does not exist, followed by a valid op. The valid op was selected but never applied. An invalid selector, such as an ID that starts with a digit, would throw in the same place. Any remaining ops in the same batch are skipped too.</p>
+<p><strong>Fix:</strong> run DOM ops in a subscriber. Core keeps a subscriber registered when it throws and offers an <code>:on-error</code> hook. Handle errors per op, and emit a failure event so programs can react.</p>
+<p>This also restores a rule that core documents: step functions should have no side effects. At present, model checking a program that includes this bthread or the server bridge would perform real DOM writes and sends.</p>
+
+<h3 id="f4">4. Clients can submit any event to the server (example)</h3>
+<p class="where"><code>examples/web/.../game_of_life/websocket.clj:177-183, 197-226</code></p>
+<p>The Game of Life server passes whatever a client sends straight into the program shared by all visitors. It does not check the event type or the <code>Origin</code> header. I confirmed two attacks:</p>
+<ul>
+  <li><strong>Script injection across users.</strong> A page on another origin opened the socket and sent a <code>:game-of-life/broadcast</code> event that set <code>innerHTML</code>. Its script ran in a different visitor's page.</li>
+  <li><strong>Shutdown.</strong> Sending <code>{:type :x :terminal true}</code> stopped the shared program. Clicks did nothing afterwards, and new visitors stayed on "Waiting for backend" until the server restarted.</li>
+</ul>
+<p>The hole is in the example, but the library neither guards against it nor warns about it, and its raw <code>:decode</code> hook makes this the obvious way to write a server.</p>
+<p><strong>Fix:</strong> have the Ring adapter require an allowlist or validation function for inbound events, and always strip <code>:terminal</code>. Add an origin check to the example. Document that a server able to send DOM ops has full control of the page.</p>
+
+<h2 id="high">High</h2>
+
+<h3 id="f5">5. Zero-argument <code>make-dom-op-bthread</code> never works</h3>
+<p class="where"><code>web/dom.cljc:27</code></p>
+<p>The default passes <code>js/document.querySelectorAll</code> detached from <code>document</code>, so the first op throws. Because of finding 3, the bthread is then retired. The examples pass their own query function, which hides the problem. Squint has the same bug.</p>
+<p><strong>Fix:</strong> <code>#(.querySelectorAll js/document %)</code>.</p>
+
+<h3 id="f6">6. Pages restored with the Back button stay disconnected</h3>
+<p class="where"><code>web/client/websocket_connection.cljs:154-157, 170-175, 186</code></p>
+<p><code>pagehide</code> runs the permanent cleanup. Browsers also fire <code>pagehide</code> when they keep a page in memory for the Back button, and nothing listens for its return. In Chrome, a restored page showed the board but ignored clicks, and it opened no new socket in the following 12 seconds.</p>
+<p><strong>Fix:</strong> close the socket on <code>pagehide</code> without marking the connection finished, then reconnect on <code>pageshow</code> when <code>event.persisted</code> is true.</p>
+
+<h3 id="f7">7. Cleanup can leave a live socket behind</h3>
+<p class="where"><code>web/server/websocket.cljs:148-153</code></p>
+<ul>
+  <li><strong>Cleanup while connecting does nothing.</strong> <code>close!</code> knows only about opened sockets. The pending socket later opened, submitted <code>connected</code>, and started a heartbeat timer that nothing will stop.</li>
+  <li><strong>Cleanup while connected is silent.</strong> The program never receives <code>disconnected</code>, so the bridge still believes it is connected and later sends fail.</li>
+</ul>
+<p><strong>Fix:</strong> tracking the socket from creation (finding 2) solves the first. For the second, submit <code>disconnected</code> from <code>close!</code>.</p>
+
+<h3 id="f8">8. Outbound events are lost without notice</h3>
+<p class="where"><code>web/server.cljc:12-18, 35-45</code>; forwarding in <code>examples/web/.../client/runtime.cljs:63-70</code></p>
+<ul>
+  <li><strong>While offline, only the last command survives.</strong> The bridge blocks sends until it is connected, but the forwarding bthread replaces its pending request whenever a new event arrives. I submitted three commands offline and then connected: only the third was sent.</li>
+  <li><strong>Failed sends disappear.</strong> If encoding or sending throws, the error is dropped unless that event carried <code>:on-error-event-type</code>. The example client never sets it.</li>
+</ul>
+<p>Send events submitted from outside the program behave differently again: core queues all of them, with no limit, and releases them on reconnect.</p>
+<p><strong>Fix:</strong> choose one offline policy (queue with a limit, reject, or keep the latest) and build it into the library. Always emit a default send-failed event. Commands that matter will also need acknowledgements and IDs.</p>
+
+<h3 id="f9">9. Submitted form values are wrong</h3>
+<p class="where"><code>web/dom/event_translators.cljc:49-60</code></p>
+<p>The serializer copies the value of every named control, whatever its state. For one test form:</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Control</th><th>Browser <code>FormData</code></th><th>pavlov-web</th></tr></thead>
+<tbody>
+<tr><td>Radio group, "free" selected</td><td><code>free</code></td><td><code>pro</code> (last option)</td></tr>
+<tr><td>Unticked checkbox</td><td>omitted</td><td><code>yes</code></td></tr>
+<tr><td>Two ticked boxes, same name</td><td><code>a</code>, <code>b</code></td><td><code>b</code></td></tr>
+<tr><td>Multi-select, two chosen</td><td><code>1</code>, <code>2</code></td><td><code>1</code></td></tr>
+<tr><td>Disabled input</td><td>omitted</td><td>included</td></tr>
+<tr><td>Plain button</td><td>omitted</td><td>included</td></tr>
+</tbody>
+</table>
+</div>
+<p>An unticked consent box that reads as "yes" is the worst case here.</p>
+<p><strong>Fix:</strong> build the values from <code>FormData</code>, and decide how repeated names are represented.</p>
+
+<h3 id="f10">10. Every message is logged to the console</h3>
+<p class="where"><code>web/server/websocket.cljs:104, 126-127, 138-139</code>; <code>web/dom/op.cljc:117</code></p>
+<p>Full inbound and outbound payloads are printed in production builds, with no way to turn this off. Any password or token sent over the socket ends up in the console and in any tool that captures it. It also costs time: loading the Game of Life page wrote 626,000 characters to the console.</p>
+<p><strong>Fix:</strong> remove the payload logging, or put it behind an injected logger that is off by default.</p>
+
+<h3 id="f11">11. Customising <code>:prevent-default?</code> breaks form submits</h3>
+<p class="where"><code>web/dom.cljc:160</code></p>
+<p>Your options replace the default <code>:prevent-default?</code> map, whereas <code>:translators</code> are merged with theirs. Adding a rule for <code>click</code> therefore removes the one for <code>submit</code>, and submitting a form reloads the page. Drop handling is lost the same way.</p>
+<p><strong>Fix:</strong> merge this map with the defaults too.</p>
+
+<h3 id="f12">12. Leaving out the "optional" codec breaks the connection</h3>
+<p class="where"><code>web/client/websocket_connection.cljs:178-183</code></p>
+<p>The docstring lists <code>:encode</code> and <code>:decode</code> as optional. When they are omitted, the manager passes explicit <code>nil</code> values, which override the transport's defaults. Sends then vanish silently, and every inbound message throws.</p>
+<p><strong>Fix:</strong> pass only the keys that were supplied. The current default, <code>identity</code>, cannot send Clojure data correctly either, so EDN would be a better default.</p>
+
+<h2 id="medium">Medium and low</h2>
+
+<h3 id="f13">13. Reordering children deletes the ones not listed</h3>
+<p class="where"><code>web/dom/op.cljc:23-36</code></p>
+<p><code>:reorder-children</code> removes any child that has no ID or is missing from <code>:child-ids</code>. If a row is added while a sort is in progress, it disappears. Keep unlisted children at the end, or rename the operation so the deletion is explicit.</p>
+
+<h3 id="f14">14. Non-JSON responses lose their status</h3>
+<p class="where"><code>web/fetch.cljc:50-59</code></p>
+<p>With finding 1 worked around, a successful 204 and a 500 with an HTML body both become error events containing only a JSON parse message. The program cannot tell success from server failure. The README documents JSON parse failures as errors, but the status and headers should still be included. Also needed: text and empty bodies, cancellation, timeouts, and the error's <code>name</code>, so that an abort can be recognised.</p>
+
+<h3 id="f15">15. DOM listeners cannot be removed</h3>
+<p class="where"><code>web/dom.cljc:177-193</code></p>
+<p><code>attach-dom-events!</code> returns nothing useful and keeps no reference to its handlers. Mounting twice, during hot reload for example, handles each event twice. Return a detach function that also cancels pending debounce timers.</p>
+
+<h3 id="f16">16. Custom DOM events are never redirected</h3>
+<p class="where"><code>web/dom.cljc:51-57</code></p>
+<p>You can add <code>pointerdown</code> through <code>:events</code> and <code>:translators</code>, and the raw event is submitted. But the redirect bthread knows only the built-in list, so <code>pavlov-on-pointerdown</code> does nothing. Let it accept the same event set.</p>
+
+<h3 id="f17">17. Debounced input arrives after the submit it preceded</h3>
+<p class="where"><code>web/dom/scheduler.cljc:90-115</code></p>
+<p>If someone types in a debounced field and submits at once, the program sees <code>submit</code> first and <code>input</code> second. An autosave or validation bthread can then act on a form that has already been sent. Flush pending events for a form before its submit. Throttling has a related gap: it drops the final event, so the last value typed can be missed.</p>
+
+<h3 id="f18">18. Dead connections go unnoticed</h3>
+<p class="where"><code>web/client/websocket_connection.cljs:26-51</code>, <code>web/server/ring_websocket.clj:38-42</code></p>
+<p>The heartbeat goes one way and is off by default. The server discards it without replying, so a client behind a dropped network keeps showing "connected" until the operating system gives up. Have the server reply, and treat a missed reply as a disconnect.</p>
+
+<h3 id="f19">19. Concurrent first visitors start duplicate runtimes (example)</h3>
+<p class="where"><code>examples/web/.../game_of_life/websocket.clj:140-148</code></p>
+<p><code>ensure-runtime!</code> creates a program and a clock thread inside <code>swap!</code>, which can run its function several times. Sixteen simultaneous first requests started 16 clock threads in every one of five rounds. Only one runtime is kept; the rest tick forever. Store a <code>delay</code> in the atom instead.</p>
+
+<h3 id="f20">20. Smaller issues</h3>
+<ul>
+  <li>Reconnect delays have no random variation, so all clients retry at the same moments after an outage.</li>
+  <li><code>:ws-path</code> supports only the page's own host.</li>
+  <li>A non-numeric debounce value such as <code>"abc"</code> becomes <code>NaN</code>, which means no delay, with no warning.</li>
+  <li>Unknown DOM op kinds are ignored without warning, so typos are hard to find.</li>
+  <li>Keydown events omit <code>isComposing</code>, so Enter pressed during Japanese or Chinese text entry looks like a normal Enter.</li>
+  <li>The library uses <code>b/on</code> and <code>b/on-any</code>, which core has deprecated. Each use adds a compiler warning.</li>
+  <li><code>game_of_life/shell.html</code> is no longer used by any code, and <code>web.cljc</code> is an empty namespace.</li>
+</ul>
+
+<h2 id="performance">Performance</h2>
+<p>Nothing in the library is slow at small scale. The Game of Life page shows where it would strain:</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Measurement</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>First snapshot for a 1,152-cell board</td><td>574&nbsp;KB in one message</td></tr>
+<tr><td>Applying its 3,456 cell ops, attribute selectors</td><td>21-23&nbsp;ms</td></tr>
+<tr><td>Applying the same ops, ID selectors</td><td>3&nbsp;ms</td></tr>
+<tr><td>Example app bundle, ClojureScript advanced build</td><td>268&nbsp;KB (65&nbsp;KB gzipped)</td></tr>
+<tr><td>Example app bundle, Squint</td><td>106&nbsp;KB (29&nbsp;KB gzipped)</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+  <li><strong>Message size is the main cost.</strong> Every op repeats its full selector, and each cell needs three ops. Allowing several changes per selector would remove most of the repetition. The first snapshot could also be rendered into the page.</li>
+  <li><strong>Each op queries the whole document again.</strong> Reusing the result within a batch would help here, but only when no earlier op in the batch has changed the page structure.</li>
+  <li><strong>A slow client can delay everyone</strong> (from reading). The example sends to each client in turn on the program's own thread. The library has no send queue, size limit, or slow-client policy.</li>
+</ul>
+
+<h2 id="gaps">What is missing before real use</h2>
+<h3>Library features</h3>
+<ul>
+  <li><strong>A server runtime for many clients.</strong> The bridge handles one connection. The example needs over 200 lines to add client tracking, broadcast and stale-client removal, and it calls bthreads by hand from several threads although they are not thread-safe.</li>
+  <li><strong>Connection security:</strong> places to check origin, authenticate, validate events and limit rates.</li>
+  <li><strong>Recovery after reconnect:</strong> a standard way to resynchronise state and avoid applying a command twice.</li>
+</ul>
+<h3>Tests</h3>
+<ul>
+  <li>Run a browser test in CI for both compilers, including an outage, the Back button and a real fetch.</li>
+  <li>Test the transport and the reconnect manager together, using a fake socket that closes without opening.</li>
+  <li>Add model checks for the bridge and reconnect behavior. Pavlov's model checker suits these well, and no test uses it yet.</li>
+</ul>
+<h3>Documentation</h3>
+<ul>
+  <li>The module README covers only fetch and Squint. It says nothing about <code>pavlov-on-*</code> attributes, DOM ops, debounce, or WebSockets, which make up most of the library.</li>
+  <li>There are no install coordinates, changelog, or statement of what is stable.</li>
+</ul>
+<h3>Release process</h3>
+<ul>
+  <li><strong>Releases skip the browser tests.</strong> <code>deploy</code> runs only the JVM suite, although most of the library is browser code. It also does not check for a clean tree or the <code>master</code> branch.</li>
+  <li><strong>The published combination is not tested in CI.</strong> CI uses the latest Pavlov core, while the jar depends on 5.3.326. The JVM suite does pass against 5.3.326 today; I did not run the ClojureScript suite against it. CI can also break because of an unrelated core commit.</li>
+  <li><strong>Version numbers can collide.</strong> The version is the commit count, so two branches of equal length get the same number. The POM names a <code>v5.4.N</code> tag, but nothing creates it.</li>
+</ul>
+
+<h2 id="good">What is in good shape</h2>
+<ul>
+  <li>The parts are well separated. Timers, sockets, codecs and query functions can all be replaced, which made these bugs easy to reproduce and will make them easy to test.</li>
+  <li>DOM events become plain data, and handlers are declared in markup, so page behavior can be tested without a browser.</li>
+  <li>The transport correctly ignores late events from replaced sockets.</li>
+  <li>The recent fetch redesign, with a pure bthread and IO in a subscriber, is the right model for the rest of the library.</li>
+  <li>The advanced ClojureScript build works, the jar contains the right files, and <code>npm audit</code> reports no known vulnerabilities at the repository root or in the example app.</li>
+</ul>
+
+<h2 id="method">How this was checked</h2>
+<p>I read all library and example source, ran the JVM, ClojureScript and Squint suites, and built the release bundles and the jar. I then wrote reproduction scripts for the suspected bugs and ran the browser cases in headless Chrome 159, with control runs for the Back button and shutdown cases. Browser behavior was checked in Chrome only, not Firefox or Safari. I did not run the repository's own Squint browser smoke test. No library code was changed.</p>
+
+</main>
+</body>
+</html>
