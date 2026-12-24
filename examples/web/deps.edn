@@ -1,7 +1,7 @@
 {:paths ["src" "resources"]
  :deps {tech.thomascothran/pavlov-web {:local/root "../../modules/pavlov-web"}
-         info.sunng/ring-jetty9-adapter {:mvn/version "0.39.2"}
-         metosin/reitit {:mvn/version "0.10.1"}
-         metosin/muuntaja {:mvn/version "0.6.11"}
+         info.sunng/ring-jetty9-adapter {:mvn/version "0.40.8"}
+         metosin/reitit {:mvn/version "0.11.0"}
+         metosin/muuntaja {:mvn/version "0.7.0"}
          dev.onionpancakes/chassis {:mvn/version "1.0.365"}}
  :aliases {:test {:extra-paths ["test"]}}}

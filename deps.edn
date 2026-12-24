@@ -1,4 +1,4 @@
-{:deps {org.clojure/clojure {:mvn/version "1.12.1"}
+{:deps {org.clojure/clojure {:mvn/version "1.12.8"}
         ;; Local development uses the sibling pavlov checkout. This overrides
         ;; the released version declared by modules/pavlov-web.
         tech.thomascothran/pavlov {:local/root "../pavlov/modules/pavlov"}
@@ -13,9 +13,9 @@
  {:test {:extra-paths ["modules/pavlov-web/test" "examples/web/test"]
          :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}}
          :exec-fn kaocha.runner/exec-fn}
-  :dev {:extra-deps {org.clojure/clojurescript {:mvn/version "1.12.134"}
-                     nrepl/nrepl {:mvn/version "1.2.0"}
-                     cider/piggieback {:mvn/version "0.4.2"}
-                     thheller/shadow-cljs {:mvn/version "3.3.6"}
+  :dev {:extra-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
+                     nrepl/nrepl {:mvn/version "1.8.0"}
+                     cider/piggieback {:mvn/version "0.8.0"}
+                     thheller/shadow-cljs {:mvn/version "3.7.1"}
                      djblue/portal {:mvn/version "0.69.2"}}
         :extra-paths ["dev"]}}}

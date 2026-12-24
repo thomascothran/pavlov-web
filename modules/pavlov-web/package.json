@@ -6,9 +6,9 @@
     "test:squint": "npm run squint:compile && node out/squint-js/pavlov_web_runner.mjs"
   },
   "dependencies": {
-    "jsdom": "^29.0.0"
+    "jsdom": "^31.3.0"
   },
   "devDependencies": {
-    "squint-cljs": "0.14.208"
+    "squint-cljs": "0.16.220"
   }
 }

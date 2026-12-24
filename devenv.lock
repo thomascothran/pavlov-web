@@ -3,16 +3,16 @@
     "clojure-mcp-light": {
       "flake": false,
       "locked": {
-        "lastModified": 1781886265,
-        "narHash": "sha256-aLqXWZTL0HqHnvQQN5hRH1IJaL0eHJN5OVgOQ5O2pXs=",
+        "lastModified": 1796323579,
+        "narHash": "sha256-799QXYhvhFRtKCEKqItY7BwRLQYXgHJT8ZlL4e1DpJI=",
         "ref": "refs/heads/main",
-        "rev": "d341c239d4b1faa58ccefaf8bc0b1e2a312e2af4",
+        "rev": "aa29071c5932f5e79210d391d7397249f1435e82",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/bhauman/clojure-mcp-light"
       },
       "original": {
-        "rev": "d341c239d4b1faa58ccefaf8bc0b1e2a312e2af4",
+        "rev": "aa29071c5932f5e79210d391d7397249f1435e82",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/bhauman/clojure-mcp-light"
@@ -21,17 +21,17 @@
     "devenv": {
       "locked": {
         "dir": "src/modules",
-        "lastModified": 1791549372,
-        "narHash": "sha256-5Vu2oKeImB5wQWLFSEcWXsF0Oajm4/5MV7UlnOdelmg=",
+        "lastModified": 1797789313,
+        "narHash": "sha256-fF2sBDn9twosvV3O+x+3DPx2D8o2iIx3dL3NMfWnMMA=",
         "ref": "refs/heads/main",
-        "rev": "a73c5b84c9527760f009232988466763068f9f61",
+        "rev": "16e9fae1ebbb34c5a8d5a80722a89ad012d45ce5",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/cachix/devenv"
       },
       "original": {
         "dir": "src/modules",
-        "rev": "a73c5b84c9527760f009232988466763068f9f61",
+        "rev": "16e9fae1ebbb34c5a8d5a80722a89ad012d45ce5",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/cachix/devenv"
@@ -40,13 +40,13 @@
     "nixpkgs": {
       "locked": {
         "lastModified": 315532800,
-        "narHash": "sha256-gRZ/s8WQJ2CsXdhcDVQH34qxuL0MuMCOs3aBiK1Prsw=",
+        "narHash": "sha256-vaHcLEvJYSWZxA8JACbMyoInlrige/XJbC8mJBsitds=",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-26.11pre1087755.e7439b6b14ad/nixexprs.tar.xz"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143916.23bf3288d87f/nixexprs.tar.xz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-26.11pre1087755.e7439b6b14ad/nixexprs.tar.xz"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143916.23bf3288d87f/nixexprs.tar.xz"
       }
     },
     "root": {
