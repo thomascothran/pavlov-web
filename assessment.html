@@ -57,7 +57,7 @@
 <h2 id="order">Suggested order of work</h2>
 <ol>
   <li><strong>Fix the small, certain bugs:</strong> <a href="#f1">1</a>, <a href="#f5">5</a>, <a href="#f11">11</a>, <a href="#f12">12</a>. Each is a change of a few lines.</li>
-  <li><strong>Fix the connection lifecycle as one piece:</strong> <a href="#f2">2</a>, <a href="#f6">6</a>, <a href="#f7">7</a>. All three come from the transport tracking a socket only once it has opened.</li>
+  <li><strong>Fix the connection lifecycle as one piece:</strong> <a href="#f2">2</a>, <a href="#f6">6</a>, <a href="#f7">7</a>. All three concern when a socket counts as live, lost or finished, so separate patches would get in each other's way.</li>
   <li><strong>Move DOM writes and socket sends out of bthreads</strong> and into subscribers, as fetch already does. This fixes <a href="#f3">3</a> and is the natural place to handle <a href="#f8">8</a>.</li>
   <li><strong>Settle the trust boundary</strong> (<a href="#f4">4</a>) before anyone copies the example, and remove payload logging (<a href="#f10">10</a>).</li>
   <li><strong>Run a real browser in CI.</strong> A smoke test already exists but CI does not run it, and it covers only the Squint build.</li>
