@@ -1,0 +1,5 @@
+{:paths ["../../../pavlov/modules/pavlov/src"
+         "src"
+         "test"
+         "squint-test"]
+ :output-dir "out/squint-js"}

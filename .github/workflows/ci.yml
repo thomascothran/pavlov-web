@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# pavlov core is consumed from a sibling checkout (../pavlov), so every job
+# checks out both repositories side by side.
+defaults:
+  run:
+    working-directory: pavlov-web
+
+jobs:
+  jvm-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pavlov-web
+      - uses: actions/checkout@v4
+        with:
+          repository: thomascothran/pavlov
+          path: pavlov
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: DeLaGuardo/setup-clojure@13.2
+        with:
+          cli: latest
+      - run: clojure -X:test
+
+  clojurescript-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pavlov-web
+      - uses: actions/checkout@v4
+        with:
+          repository: thomascothran/pavlov
+          path: pavlov
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: DeLaGuardo/setup-clojure@13.2
+        with:
+          cli: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: pavlov-web/package-lock.json
+      - run: npm ci
+      # Shadow's :autorun does not propagate the Node test process exit code.
+      - run: >-
+          clojure -M:dev:test -m shadow.cljs.devtools.cli compile test
+          --config-merge '{:autorun false}'
+      - run: node out/node-tests.js
+
+  squint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pavlov-web
+      - uses: actions/checkout@v4
+        with:
+          repository: thomascothran/pavlov
+          path: pavlov
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            pavlov-web/modules/pavlov-web/package-lock.json
+            pavlov-web/examples/web/package-lock.json
+      - run: npm ci && npm run test:squint
+        working-directory: pavlov-web/modules/pavlov-web
+      - run: npm ci && npm run test:squint && npm run build:squint
+        working-directory: pavlov-web/examples/web

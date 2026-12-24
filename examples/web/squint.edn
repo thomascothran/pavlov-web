@@ -1,0 +1,8 @@
+{:paths ["src"
+         "test"
+         "squint-test"
+         "../../modules/pavlov-web/src"
+         "../../../pavlov/modules/pavlov/src"]
+ :output-dir "out/squint-js"
+ :extension "js"
+ :main [pavlov-web-example.client.entry]}

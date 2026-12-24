@@ -1,0 +1,21 @@
+{:deps {org.clojure/clojure {:mvn/version "1.12.1"}
+        ;; Local development uses the sibling pavlov checkout. This overrides
+        ;; the released version declared by modules/pavlov-web.
+        tech.thomascothran/pavlov {:local/root "../pavlov/modules/pavlov"}
+        tech.thomascothran/pavlov-web {:local/root "./modules/pavlov-web"}
+        tech.thomascothran/pavlov-web-examples {:local/root "./examples/web"}}
+ ;; Google's Maven Central mirror first, Maven Central itself as a fallback.
+ ;; Maven Central rate-limits (HTTP 429) shared egress IPs such as cloud CI
+ ;; and sandboxes. "central" is the repo tools.deps tries first.
+ :mvn/repos {"central" {:url "https://maven-central.storage-download.googleapis.com/maven2/"}
+             "maven-central" {:url "https://repo1.maven.org/maven2/"}}
+ :aliases
+ {:test {:extra-paths ["modules/pavlov-web/test" "examples/web/test"]
+         :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}}
+         :exec-fn kaocha.runner/exec-fn}
+  :dev {:extra-deps {org.clojure/clojurescript {:mvn/version "1.12.134"}
+                     nrepl/nrepl {:mvn/version "1.2.0"}
+                     cider/piggieback {:mvn/version "0.4.2"}
+                     thheller/shadow-cljs {:mvn/version "3.3.6"}
+                     djblue/portal {:mvn/version "0.69.2"}}
+        :extra-paths ["dev"]}}}
