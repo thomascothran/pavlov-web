@@ -110,21 +110,35 @@
     :pavlov.web.dom/ops (get event :ops [])
     []))
 
+(defn- try-op!
+  "Run one op. Return nil, or a description of the failure if it throws."
+  [query-selector op]
+  (try
+    (-run-op! query-selector op)
+    nil
+    (catch #?(:clj Throwable :cljs :default) e
+      (let [message (or (ex-message e) (str e))]
+        #?(:cljs
+           (error "failed op selector=" (pr-str (:selector op))
+                  " kind=" (pr-str (:kind op))
+                  " member=" (pr-str (:member op))
+                  " error=" message)
+           :clj nil)
+        {:op op
+         :error {:message message}}))))
+
 (defn -run-ops!
+  "Run every op in `event`, even after one fails. Return a vector of
+  `{:op op :error {:message message}}`, one for each op that threw."
   [query-selector event]
   (let [ops (event->ops event)]
     #?(:cljs
        (log "applying event type=" (event/type event)
             " ops=" (count ops))
        :clj nil)
-    (doseq [op ops]
-      (try
-        (-run-op! query-selector op)
-        (catch #?(:clj Throwable :cljs :default) e
-          #?(:cljs
-             (error "failed op selector=" (pr-str (:selector op))
-                    " kind=" (pr-str (:kind op))
-                    " member=" (pr-str (:member op))
-                    " error=" (.-message e))
-             :clj nil)
-          (throw e))))))
+    (reduce (fn [failures op]
+              (if-let [failure (try-op! query-selector op)]
+                (conj failures failure)
+                failures))
+            []
+            ops)))

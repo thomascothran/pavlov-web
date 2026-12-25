@@ -23,13 +23,31 @@
    "dragleave" event-translators/default-dragleave-translator
    "drop" event-translators/default-drop-translator})
 
+(def ^:private dom-op-event-types
+  #{:pavlov.web.dom/op
+    :pavlov.web.dom/ops})
+
 (defn make-dom-op-bthread
+  "Apply the DOM ops in `:pavlov.web.dom/op` and `:pavlov.web.dom/ops` events.
+
+  An op that throws does not stop the others. The bthread then requests
+  `{:type :pavlov.web.dom/op-failed :failures [{:op op :error {:message ...}}]}`
+  and blocks further DOM ops until that event is selected, so that a later op
+  cannot replace the report. Blocking `:pavlov.web.dom/op-failed` therefore
+  holds back all DOM ops after a failure.
+
+  `query-selector` takes a CSS selector and returns the matching elements. It
+  defaults to querying `js/document`."
   ([] (make-dom-op-bthread #?(:cljs #(.querySelectorAll js/document %)
                               :clj (constantly nil))))
   ([query-selector]
-   (b/on-any #{:pavlov.web.dom/op
-               :pavlov.web.dom/ops}
-             #(dom-op/-run-ops! query-selector %))))
+   (b/on-any dom-op-event-types
+             (fn [event]
+               (let [failures (dom-op/-run-ops! query-selector event)]
+                 (when (seq failures)
+                   {:request #{{:type :pavlov.web.dom/op-failed
+                                :failures failures}}
+                    :block dom-op-event-types}))))))
 
 (defn- copied-on-key
   "Find the copied `pavlov-on-*` attribute key that corresponds to a raw

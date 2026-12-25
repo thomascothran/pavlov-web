@@ -1,5 +1,6 @@
 (ns tech.thomascothran.pavlov.web.dom-test
-  (:require [cljs.test :refer [deftest is]]
+  (:require [cljs.test :refer [async deftest is]]
+            [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.dom :as dom]
             [tech.thomascothran.pavlov.web.dom.interop :as interop]
@@ -76,6 +77,88 @@
                           :member "value"
                           :value "after"})
       (is (= "after" (.-value input))))))
+
+(def bad-method-op
+  {:type :pavlov.web.dom/op
+   :selector "#status"
+   :kind :call
+   :member "setAtribute"
+   :args ["class" "ready"]})
+
+(defn- set-status-op [value]
+  {:type :pavlov.web.dom/op
+   :selector "#status"
+   :kind :set
+   :member "textContent"
+   :value value})
+
+(defn- status-document []
+  (-> (JSDOM. "<div id=\"status\">idle</div>")
+      (.-window)
+      (.-document)))
+
+(defn- status-text [document]
+  (.-textContent (.querySelector document "#status")))
+
+(deftest make-dom-op-bthread-reports-failed-ops-and-runs-the-rest-of-the-batch
+  (let [document (status-document)
+        bad-selector-op (assoc (set-status-op "unused") :selector "#1-invalid")
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))
+        _ (b/notify! bthread nil)
+        bid (b/notify! bthread {:type :pavlov.web.dom/ops
+                                :ops [bad-method-op
+                                      bad-selector-op
+                                      (set-status-op "ready")]})
+        failure-event (first (:request bid))]
+    (is (= "ready" (status-text document))
+        "ops after a failed op should still run")
+    (is (= :pavlov.web.dom/op-failed (:type failure-event)))
+    (is (= [bad-method-op bad-selector-op]
+           (mapv :op (:failures failure-event))))
+    (is (every? #(seq (get-in % [:error :message]))
+                (:failures failure-event)))
+    (is (= #{:pavlov.web.dom/op :pavlov.web.dom/ops} (:block bid))
+        "another op should not replace the failure before it is selected")))
+
+(deftest make-dom-op-bthread-requests-nothing-when-every-op-succeeds
+  (let [document (status-document)
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))]
+    (b/notify! bthread nil)
+    (is (= {:wait-on #{:pavlov.web.dom/op :pavlov.web.dom/ops}}
+           (b/notify! bthread (set-status-op "ready"))))))
+
+(deftest failed-dom-op-is-reported-before-later-ops-and-does-not-stop-them
+  (async done
+         (let [document (status-document)
+               !selected (atom [])
+               good-op (set-status-op "from bthread")
+               program (bp/make-program!
+                        {:dom-op (dom/make-dom-op-bthread #(.querySelectorAll document %))
+                         ;; Outranks the failure event, so only a block can hold it back.
+                         :other (b/bids [{:wait-on #{:start}}
+                                         {:request #{bad-method-op}}
+                                         {:priority 100
+                                          :request #{good-op}}])}
+                        {:subscribers
+                         {:record (fn [event _]
+                                    (swap! !selected conj (:type event)))}})]
+           (bp/submit-event! program {:type :start})
+           (js/setTimeout
+            (fn []
+              (is (= [:start
+                      :pavlov.web.dom/op
+                      :pavlov.web.dom/op-failed
+                      :pavlov.web.dom/op]
+                     @!selected))
+              (is (= "from bthread" (status-text document)))
+              (bp/submit-event! program (set-status-op "submitted later"))
+              (js/setTimeout
+               (fn []
+                 (is (= "submitted later" (status-text document)))
+                 (bp/stop! program)
+                 (done))
+               20))
+            20))))
 
 (deftest make-dom-op-bthread-calls-dom-method
   (let [document (-> (JSDOM. "<input id=\"search\">")
