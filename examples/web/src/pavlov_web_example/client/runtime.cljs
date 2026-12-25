@@ -47,7 +47,8 @@
 
 (defn make-forward-events-bthread
   "Send each forwarded event to the server, in order. If one is not sent, keep it
-  and any later ones until the connection is back."
+  and any later ones until the connection is back. An event that cannot be
+  encoded is dropped, because it would fail again and hold up the rest."
   [forwarded-events forwarded-event->server-event]
   (let [wait-on (into #{:pavlov.web.server/connected
                         :pavlov.web.server/send-event
@@ -62,8 +63,17 @@
                              (conj unsent (forwarded-event->server-event event)))
 
                       ;; Our own request was selected, so the bridge has tried it.
-                      (= ::not-sent (:on-send-failure-type event))
+                      (= ::not-sent (:on-error-event-type event))
                       (assoc state :unsent (vec (rest unsent)))
+
+                      (and (= ::not-sent (:type event))
+                           (= :encode-error (:reason event)))
+                      (do
+                        (.error js/console
+                                (str "[pavlov-web-example.client] dropped "
+                                     (:type (:event event)) ": "
+                                     (:message (:error event))))
+                        state)
 
                       (= ::not-sent (:type event))
                       {:unsent (into [(:event event)] unsent) :offline? true}
@@ -77,7 +87,7 @@
             (and (seq (:unsent state')) (not (:offline? state')))
             (assoc :request #{{:type :pavlov.web.server/send-event
                                :event (first (:unsent state'))
-                               :on-send-failure-type ::not-sent}}))])))))
+                               :on-error-event-type ::not-sent}}))])))))
 
 (defn make-bridged-program!
   "Compose the example browser program from app, DOM, and manager bridge bthreads.

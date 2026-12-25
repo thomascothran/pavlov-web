@@ -144,7 +144,7 @@
     (b/notify! bthread {:type :pavlov.web.server/connected})
     (let [bid (b/notify! bthread {:type :pavlov.web.server/send-event
                                   :event semantic-event
-                                  :on-send-failure-type :task.command/send-failed})
+                                  :on-error-event-type :task.command/send-failed})
           requested-events (:request bid)
           error-event (first requested-events)]
       (is (= {:wait-on #{:pavlov.web.server/connected
@@ -179,7 +179,7 @@
     (b/notify! bthread {:type :pavlov.web.server/connected})
     (let [bid (b/notify! bthread {:type :pavlov.web.server/send-event
                                   :event semantic-event
-                                  :on-send-failure-type :task.command/send-failed})
+                                  :on-error-event-type :task.command/send-failed})
           requested-events (:request bid)
           error-event (first requested-events)]
       (is (= {:wait-on #{:pavlov.web.server/connected
@@ -191,7 +191,7 @@
              (:type error-event)))
       (is (= semantic-event
              (:event error-event)))
-      (is (= :send-error (:reason error-event)))
+      (is (= :encode-error (:reason error-event)))
       (is (map? error-event))
       (is (map? (:error error-event)))
       (is (= "encode exploded"
@@ -246,7 +246,7 @@
 (defn- send-task [id]
   {:type :pavlov.web.server/send-event
    :event {:type :task/create :id id}
-   :on-send-failure-type :task/not-sent})
+   :on-error-event-type :task/not-sent})
 
 (defn- select-events!
   "Run a program with a bridge, submit `events`, and pass the selected events to
@@ -338,11 +338,11 @@
                    (mapv :type selected)))
             (done)))))
 
-(deftest failed-send-without-a-failure-type-requests-nothing
+(deftest failed-send-without-an-error-event-type-requests-nothing
   (let [bthread (server/make-server-bridge-bthread
                  nil {:send! (fn [_] nil) :encode identity})]
     (b/notify! bthread nil)
     (is (= {:wait-on #{:pavlov.web.server/connected
                        :pavlov.web.server/disconnected
                        :pavlov.web.server/send-event}}
-           (b/notify! bthread (dissoc (send-task 1) :on-send-failure-type))))))
+           (b/notify! bthread (dissoc (send-task 1) :on-error-event-type))))))

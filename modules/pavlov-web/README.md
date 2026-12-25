@@ -56,7 +56,7 @@ decides what follows, by naming an event type for the failure:
  [{:wait-on #{:task/save-clicked}}
   {:request #{{:type :pavlov.web.server/send-event
                :event {:type :task/create :id 1}
-               :on-send-failure-type :task/not-sent}}}
+               :on-error-event-type :task/not-sent}}}
   {:wait-on #{:task/not-sent}}
   {:request #{{:type :task/show-offline-message}}}])
 ```
@@ -69,16 +69,24 @@ The failure event contains the event that was not sent:
  :reason :disconnected}
 ```
 
-`:reason` is `:disconnected`, or `:send-error` with an `:error` message if
-encoding or sending threw. Without `:on-send-failure-type`, a failed send only
+`:reason` says what went wrong:
+
+| Reason | Meaning |
+| --- | --- |
+| `:disconnected` | There was no connection. |
+| `:send-error` | The socket did not accept the event. |
+| `:encode-error` | The event could not be encoded, so trying again will not help. |
+
+The last two include `:error {:message "..."}`. This works the same in the
+browser and on the server. Without `:on-error-event-type`, a failed send only
 prints a warning. No failure event does not mean that the server received the
 event; for that, have the server reply.
 
 To keep events while offline, see `make-forward-events-bthread` in the
 [example app](../../examples/web/src/pavlov_web_example/client/runtime.cljs).
 
-**Migration:** `:on-send-failure-type` replaces `:on-error-event-type`. Sends
-used to be blocked while disconnected, and now fail instead.
+**Migration:** sends used to be blocked while disconnected. They now fail with
+the reason `:disconnected`.
 
 ## Logging messages
 

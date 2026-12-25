@@ -26,7 +26,7 @@
   "Leaves out the event's contents, which can hold anything a user typed."
   [send-event reason]
   (let [message (str "[pavlov.web.server] event not sent, and no"
-                     " :on-send-failure-type given. type="
+                     " :on-error-event-type given. type="
                      (some-> (:event send-event) event/type)
                      " reason=" reason)]
     #?(:clj (binding [*out* *err*] (println message))
@@ -35,26 +35,34 @@
 (defn- send-failure
   "The event to request for a failed send, or nil if the sender named none."
   [send-event reason error]
-  (if-let [failure-type (:on-send-failure-type send-event)]
-    (cond-> {:type failure-type
+  (if-let [error-event-type (:on-error-event-type send-event)]
+    (cond-> {:type error-event-type
              :event (:event send-event)
              :reason reason}
       error (assoc :error {:message (ex-message error)}))
     (warn-unreported-failure! send-event reason)))
+
+(defn- attempt
+  "Call `f`. Return `{:value value}`, or `{:error error}` if it throws."
+  [f]
+  (try
+    {:value (f)}
+    (catch #?(:clj Throwable :cljs :default) error
+      {:error error})))
 
 (defn- try-send!
   "Send the event. Return nil, or the event to request if it was not sent."
   [encode send! !websocket connected? send-event]
   (if-not connected?
     (send-failure send-event :disconnected nil)
-    (try
-      (let [encoded-event (encode (:event send-event))]
-        (if (some? !websocket)
-          (send! @!websocket encoded-event)
-          (send! encoded-event))
-        nil)
-      (catch #?(:clj Throwable :cljs :default) error
-        (send-failure send-event :send-error error)))))
+    (let [encoded (attempt #(encode (:event send-event)))]
+      (if-let [error (:error encoded)]
+        (send-failure send-event :encode-error error)
+        (let [sent (attempt #(if (some? !websocket)
+                               (send! @!websocket (:value encoded))
+                               (send! (:value encoded))))]
+          (when-let [error (:error sent)]
+            (send-failure send-event :send-error error)))))))
 
 (defn make-server-bridge-bthread
   "Creates a transport-agnostic bridge bthread for one remote connection.
@@ -78,11 +86,12 @@
   - Handles `:pavlov.web.server/send-event` by encoding `(:event incoming-event)`
     and passing the payload to `send!`.
   - Sends are not blocked or kept while disconnected: they fail at once. The
-    sender decides what follows. If its event has `:on-send-failure-type`, the
+    sender decides what follows. If its event has `:on-error-event-type`, the
     bridge requests
-    `{:type on-send-failure-type :event event :reason reason}`,
-    where `reason` is `:disconnected`, or `:send-error` if `encode` or `send!`
-    threw. A `:send-error` also has `:error {:message message}`.
+    `{:type on-error-event-type :event event :reason reason}`.
+    `reason` is `:disconnected`, `:send-error` if `send!` threw, or
+    `:encode-error` if `encode` threw, in which case trying again will not help.
+    The last two also have `:error {:message message}`.
   - Further sends are blocked until that failure event is selected.
 
   Example:

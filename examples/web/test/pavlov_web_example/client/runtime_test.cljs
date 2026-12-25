@@ -186,7 +186,7 @@
                             (fn []
                               (is (= [event {:type :pavlov.web.server/send-event
                                              :event event}]
-                                     (mapv #(dissoc % :on-send-failure-type) @!events)))
+                                     (mapv #(dissoc % :on-error-event-type) @!events)))
                               (bp/stop! program)
                               (done))))))))
 
@@ -220,6 +220,42 @@
                                              (is (= [1 2 3 4 5 6] @!sent))
                                              (bp/stop! program)
                                              (done))))))))))
+
+(deftest make-bridged-program-does-not-retry-events-that-cannot-be-encoded
+  (async done
+         (with-runtime-dom
+           (fn [_document _window]
+             (let [!sent (atom [])
+                   !attempts (atom [])
+                   !errors (atom [])
+                   original-error (.-error js/console)
+                   connected {:type :pavlov.web.server/connected}
+                   click (fn [id] {:type :runtime-test/send :id id})
+                   program (runtime/make-bridged-program!
+                            {:query-selector (fn [_selector]
+                                               #js [])
+                             :bridge-bthread (server/make-server-bridge-bthread
+                                              nil
+                                              {:send! #(swap! !sent conj (:id %))
+                                               :encode (fn [event]
+                                                         (swap! !attempts conj (:id event))
+                                                         (when (= 1 (:id event))
+                                                           (throw (js/Error. "cannot encode")))
+                                                         event)})
+                             :forwarded-events #{:runtime-test/send}})]
+               (set! (.-error js/console) (fn [& args]
+                                            (swap! !errors conj (apply str args))))
+               (doseq [event [connected (click 1) (click 2) connected (click 3)]]
+                 (bp/submit-event! program event))
+               (after-ticks 8
+                            (fn []
+                              (set! (.-error js/console) original-error)
+                              (is (= [2 3] @!sent)
+                                  "it should not hold up later events")
+                              (is (= [1 2 3] @!attempts))
+                              (is (= 1 (count @!errors)))
+                              (bp/stop! program)
+                              (done))))))))
 
 (deftest make-bridged-program-composes-dom-page-bthreads-and-forwards-configured-events
   (async done
