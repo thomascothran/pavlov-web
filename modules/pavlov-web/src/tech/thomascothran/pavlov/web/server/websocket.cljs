@@ -55,7 +55,8 @@
   The returned map provides `:connect!`, `:send!`, `:close!`, `:encode`, and
   `:decode`. `:connect!` creates the websocket and wires its open, message, and
   close callbacks to the generic bridge lifecycle hooks; `:send!` forwards
-  outbound payloads through the created websocket.
+  outbound payloads through the created websocket. `:close!` closes the current
+  websocket, even if it is still connecting, and reports it as disconnected.
 
   Example:
   `(make-browser-websocket-transport
@@ -69,7 +70,6 @@
             submit-event! (fn [_] nil)
             websocket-factory default-websocket-factory}}]
   (let [!socket (or !websocket (atom websocket))
-        !last-closed-socket (atom nil)
         !generation (atom 0)
         connecting-ready-state 0
         open-ready-state 1
@@ -125,7 +125,6 @@
                                        " code=" (some-> event .-code)
                                        " reason=" (pr-str (some-> event .-reason))
                                        " wasClean=" (some-> event .-wasClean))
-                                 (reset! !last-closed-socket socket)
                                  (reset! !socket nil)
                                  (submit-disconnected! submit-event!))))
                       socket))
@@ -152,11 +151,12 @@
                       (disconnect-current! socket)
                       (throw error)))))
         :close! (fn []
-                  (when-let [socket (or @!socket @!last-closed-socket)]
+                  (when-let [socket @!socket]
+                    ;; Later callbacks from this socket are ignored, so report
+                    ;; the disconnection here.
                     (swap! !generation inc)
-                    (reset! !socket nil)
-                    (reset! !last-closed-socket nil)
-                    (.close socket)))
+                    (.close socket)
+                    (disconnect-current! socket)))
        :encode encode
        :!websocket !socket
       :decode decode}))
