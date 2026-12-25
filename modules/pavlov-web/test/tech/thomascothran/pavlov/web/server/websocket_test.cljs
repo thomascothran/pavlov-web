@@ -88,6 +88,49 @@
     (is (= 1 @!close-calls))
     (is (nil? @!websocket))))
 
+(defn- make-closable-transport
+  []
+  (let [fake-socket (js-obj)
+        !close-calls (atom 0)
+        !submitted-events (atom [])]
+    (set! (.-readyState fake-socket) 0)
+    (aset fake-socket "close" (fn [] (swap! !close-calls inc)))
+    {:fake-socket fake-socket
+     :!close-calls !close-calls
+     :!submitted-events !submitted-events
+     :transport (websocket/make-browser-websocket-transport
+                 {:url "wss://example.test/ws"
+                  :submit-event! (fn [event]
+                                   (swap! !submitted-events conj event))
+                  :websocket-factory (fn [_url]
+                                       fake-socket)})}))
+
+(deftest make-browser-websocket-transport-close!-abandons-a-connecting-socket
+  (let [{:keys [fake-socket transport !close-calls !submitted-events]}
+        (make-closable-transport)]
+    ((:connect! transport))
+    ((:close! transport))
+    (is (= 1 @!close-calls))
+    (.onopen fake-socket)
+    (is (= [{:type :pavlov.web.server/disconnected}] @!submitted-events)
+        "a socket that opens after close! should not report connected")))
+
+(deftest make-browser-websocket-transport-close!-reports-disconnected-once
+  (let [{:keys [fake-socket transport !submitted-events]}
+        (make-closable-transport)]
+    ((:close! transport))
+    (is (= [] @!submitted-events)
+        "closing before connecting has nothing to report")
+    ((:connect! transport))
+    (set! (.-readyState fake-socket) 1)
+    (.onopen fake-socket)
+    ((:close! transport))
+    (.onclose fake-socket #js {:code 1000 :reason "" :wasClean true})
+    ((:close! transport))
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/disconnected}]
+           @!submitted-events))))
+
 (deftest make-browser-websocket-transport-send!-detects-non-open-current-socket
   (let [fake-socket (js-obj)
         !sent-payloads (atom [])
