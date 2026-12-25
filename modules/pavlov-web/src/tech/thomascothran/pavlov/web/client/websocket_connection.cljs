@@ -120,7 +120,8 @@
   - `:submit!` receives transport lifecycle/domain events before manager policy
     reacts; defaults to an inert function.
   - `:make-transport`, `:encode`, and `:decode` configure the underlying browser
-    websocket transport.
+    websocket transport. An omitted or nil codec leaves the transport's own
+    default in place, which passes payloads through unchanged.
   - `:reconnect-delays-ms` and `:heartbeat-interval-ms` configure connection
     policy.
   - timer and `:add-pagehide-listener!` functions are injectable for deterministic
@@ -175,12 +176,12 @@
                        ((:close! transport)))))
         managed-submit! (fn [event]
                           (submit-with-lifecycle! submit! heartbeat reconnect event))
-        transport (make-transport {:url (websocket-url ws-path)
-                                   :ws-path ws-path
-                                   :submit! managed-submit!
-                                   :submit-event! managed-submit!
-                                   :encode encode
-                                   :decode decode})
+        transport (make-transport (cond-> {:url (websocket-url ws-path)
+                                           :ws-path ws-path
+                                           :submit! managed-submit!
+                                           :submit-event! managed-submit!}
+                                    encode (assoc :encode encode)
+                                    decode (assoc :decode decode)))
         !started? (atom false)]
     (reset! !transport transport)
     (add-pagehide-listener! cleanup!)
