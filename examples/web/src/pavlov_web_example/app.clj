@@ -1,5 +1,6 @@
 (ns pavlov-web-example.app
-  (:require [pavlov-web-example.server :as server]
+  (:require [clojure.string :as str]
+            [pavlov-web-example.server :as server]
             [ring.adapter.jetty9 :as jetty]))
 
 (defonce !server
@@ -15,6 +16,15 @@
       (parse-port (System/getenv "PORT"))
       default-port))
 
+(defn- resolve-allowed-origins
+  "Other websites whose pages may open a WebSocket, from the options or from a
+  comma-separated ALLOWED_ORIGINS. The app's own pages always may."
+  [allowed-origins]
+  (or allowed-origins
+      (some->> (System/getenv "ALLOWED_ORIGINS")
+               (#(str/split % #","))
+               (into #{} (comp (map str/trim) (remove str/blank?))))))
+
 (defn stop! []
   (when-let [server @!server]
     (.stop server)
@@ -24,11 +34,13 @@
 (defn start!
   ([]
    (start! {}))
-  ([{:keys [port hot-reload]
+  ([{:keys [port hot-reload allowed-origins]
      :as _options}]
    (stop!)
    (reset! !server
-           (jetty/run-jetty (server/app-handler {:hot-reload hot-reload})
+           (jetty/run-jetty (server/app-handler
+                            {:hot-reload hot-reload
+                             :allowed-origins (resolve-allowed-origins allowed-origins)})
                             {:port (resolve-port port)
                              :join? false}))))
 

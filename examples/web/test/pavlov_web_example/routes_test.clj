@@ -84,6 +84,51 @@
       (is (fn? (:on-open listener)))
       (is (fn? (:on-message listener))))))
 
+(defn- connect
+  "Request a websocket route as a page on `origin` would."
+  ([uri origin]
+   (connect {} uri origin))
+  ([app-options uri origin]
+   ((server/app-handler app-options)
+    {:request-method :get
+     :uri uri
+     :headers (cond-> {"host" "example.test:5080"}
+                origin (assoc "origin" origin))})))
+
+(deftest websocket-routes-refuse-other-websites
+  (doseq [uri ["/browser-only/ws/" "/game-of-life/ws/"]]
+    (testing uri
+      (doseq [origin ["http://evil.test"
+                      "http://example.test"
+                      "http://example.test:9999"
+                      "http://example.test:5080.evil.test"
+                      "http://evil.test/example.test:5080"
+                      "http://evil.test@example.test:5080"
+                      "null"
+                      "not an origin"]]
+        (let [response (connect uri origin)]
+          (is (= 403 (:status response)) origin)
+          (is (nil? (:ring.websocket/listener response)) origin)))
+      (testing "the page's own site may connect, also behind an HTTPS proxy"
+        (doseq [origin ["http://example.test:5080"
+                        "https://example.test:5080"
+                        "http://EXAMPLE.test:5080"]]
+          (is (map? (:ring.websocket/listener (connect uri origin))) origin)))
+      (testing "only browsers send an origin, so there is nothing to compare"
+        (is (map? (:ring.websocket/listener (connect uri nil))))))))
+
+(deftest websocket-routes-accept-configured-origins
+  (let [options {:allowed-origins #{"https://app.example.test"}}
+        uri "/game-of-life/ws/"]
+    (is (map? (:ring.websocket/listener
+               (connect options uri "https://app.example.test"))))
+    (is (= 403 (:status (connect options uri "http://app.example.test")))
+        "a configured origin must match exactly")
+    (is (= 403 (:status (connect options uri "https://evil.test"))))))
+
+(deftest pages-do-not-check-the-origin
+  (is (= 200 (:status (connect "/game-of-life" "http://evil.test")))))
+
 (defn -main []
   (let [{:keys [fail error]} (clojure.test/run-tests 'pavlov-web-example.routes-test)]
     (when (pos? (+ fail error))

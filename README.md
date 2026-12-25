@@ -30,6 +30,14 @@ devenv up
 | nREPL (with shadow-cljs and piggieback) | 9908 |
 | shadow-cljs UI | <http://localhost:9640> |
 
+The example server refuses WebSocket connections from pages on other websites.
+To allow some, list their origins:
+
+```bash
+ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com \
+  clojure -M:dev -m pavlov-web-example.app
+```
+
 ## Tests
 
 ```bash
