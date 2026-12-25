@@ -67,10 +67,18 @@ try {
   });
   const page = await browser.newPage();
   const pageErrors = [];
-  const browserLogs = [];
+  const sentMessages = [];
+  const receivedMessages = [];
+  const devtools = await page.createCDPSession();
+  await devtools.send("Network.enable");
+  devtools.on("Network.webSocketFrameSent", ({ response }) =>
+    sentMessages.push(response.payloadData),
+  );
+  devtools.on("Network.webSocketFrameReceived", ({ response }) =>
+    receivedMessages.push(response.payloadData),
+  );
   page.on("pageerror", (error) => pageErrors.push(error));
   page.on("console", (message) => {
-    browserLogs.push(message.text());
     console.log(`[browser:${message.type()}] ${message.text()}`);
   });
   page.on("requestfailed", (request) =>
@@ -97,8 +105,7 @@ try {
   );
   await page.click("#browser-only-initialize-button");
   await new Promise((resolve) => setTimeout(resolve, 200));
-  if (!browserLogs.some((line) =>
-    line.includes("send! explicit-socket") && line.includes("browser-only/initialize-clicked"))) {
+  if (!sentMessages.some((message) => message.includes("browser-only/initialize-clicked"))) {
     throw new Error("browser-only websocket did not send the initialize event");
   }
   await page.evaluate(() => {
@@ -111,22 +118,21 @@ try {
     () => document.querySelector("#browser-only-initialize-button")?.textContent.trim() === "initialized",
   );
 
-  browserLogs.length = 0;
   await goto(page, "/game-of-life-squint");
   await page.waitForSelector("[data-game-of-life-cell]");
   await page.waitForFunction(
     () => globalThis.pavlovWebExample?.transport?.["!websocket"]?.val?.readyState === WebSocket.OPEN,
   );
+  receivedMessages.length = 0;
   await page.$eval("[data-game-of-life-cell]", (cell) =>
     cell.dispatchEvent(new MouseEvent("click", { bubbles: true })),
   );
   await new Promise((resolve) => setTimeout(resolve, 200));
-  if (!browserLogs.some((line) =>
-    line.includes("send! explicit-socket") && line.includes("game-of-life/cell-clicked"))) {
+  if (!sentMessages.some((message) => message.includes("game-of-life/cell-clicked"))) {
     throw new Error("game-of-life websocket did not send the cell event");
   }
-  if (!browserLogs.some((line) =>
-    line.includes("received server event type=pavlov.web.dom/ops"))) {
+  if (!receivedMessages.some((message) =>
+    message.includes(":pavlov.web.dom/ops") && message.includes("data-game-of-life-cell"))) {
     throw new Error("game-of-life websocket did not receive the server board update");
   }
   await page.evaluate(() => {

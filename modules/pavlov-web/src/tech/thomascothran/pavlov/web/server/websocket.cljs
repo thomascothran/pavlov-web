@@ -1,10 +1,6 @@
 (ns tech.thomascothran.pavlov.web.server.websocket
   (:require [tech.thomascothran.pavlov.web.server :as server]))
 
-(defn- log
-  [& args]
-  (.log js/console (apply str "[pavlov.web.websocket] " args)))
-
 (defn- warn
   [& args]
   (.warn js/console (apply str "[pavlov.web.websocket] " args)))
@@ -86,9 +82,6 @@
                          (disconnect-current! socket))
                        (throw (js/Error. "Cannot send websocket payload: socket is not open")))]
     {:connect! (fn []
-                  (log "connect! url=" url
-                       (when (some? protocols)
-                         (str " protocols=" protocols)))
                   (let [generation (swap! !generation inc)
                         current-generation? #(= generation @!generation)
                         socket (if (some? protocols)
@@ -102,15 +95,12 @@
                       (reset! !socket socket)
                       (set! (.-onopen socket)
                             (fn [& _]
-                              (log "onopen readyState=" (.-readyState socket))
                               (when (current-generation?)
                                 (submit-connected! submit-event!))))
                       (set! (.-onmessage socket)
                             (fn [event]
                               (when (current-generation?)
-                                (let [payload (.-data event)]
-                                  (log "onmessage raw=" (pr-str payload))
-                                  (submit-received! submit-event! decode payload)))))
+                                (submit-received! submit-event! decode (.-data event)))))
                       (set! (.-onerror socket)
                             (fn [event]
                               (when (current-generation?)
@@ -130,8 +120,6 @@
                       socket))
        :send! (fn
                  ([payload]
-                  (log "send! readyState=" (some-> @!socket .-readyState)
-                       " payload=" (pr-str payload))
                   (let [socket @!socket]
                     (when-not (and socket (socket-open? socket))
                       (reject-send! socket))
@@ -141,8 +129,6 @@
                         (disconnect-current! socket)
                         (throw error)))))
                  ([socket payload]
-                  (log "send! explicit-socket readyState=" (.-readyState socket)
-                       " payload=" (pr-str payload))
                   (when-not (and socket (socket-open? socket))
                     (reject-send! socket))
                   (try

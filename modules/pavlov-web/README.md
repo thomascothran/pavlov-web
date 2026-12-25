@@ -45,6 +45,31 @@ explicit-submit subscriber contract, including directly submitted pending state.
 Do not install both the legacy subscriber and the new IO path for the same
 requests, or pair the legacy subscriber with the pending-state bthread.
 
+## Logging messages
+
+The library prints warnings and errors to the console, but not messages, because
+they can contain anything a user typed. Messages to and from the server are
+ordinary events, so add a subscriber to log them:
+
+```clojure
+(defn log-server-messages
+  [event _program]
+  (case (:type event)
+    :pavlov.web.server/send-event
+    (js/console.log "sent" (str (:type (:event event))))
+
+    :pavlov.web.server/event-received
+    (js/console.log "received" (str (:type (:event event))))
+
+    nil))
+
+(bp/make-program! bthreads
+                  {:subscribers {:log log-server-messages}})
+```
+
+This prints only event types. Log the whole event with `(pr-str event)` while
+debugging, but not in production.
+
 ## Experimental Squint support
 
 Pavlov core and the browser-facing parts of Pavlov Web can be compiled with

@@ -65,6 +65,35 @@
       (is (= ["outbound payload"]
              @!sent-payloads))))
 
+(defn- console-lines
+  "Call `f`, and return what it printed with console.log."
+  [f]
+  (let [!lines (atom [])
+        original-log (.-log js/console)]
+    (set! (.-log js/console) (fn [& args]
+                               (swap! !lines conj (apply str args))))
+    (try
+      (f)
+      (finally
+        (set! (.-log js/console) original-log)))
+    @!lines))
+
+(deftest make-browser-websocket-transport-does-not-log-messages
+  (let [fake-socket (js-obj)
+        _ (aset fake-socket "send" (fn [_payload] nil))
+        transport (websocket/make-browser-websocket-transport
+                   {:url "wss://example.test/ws"
+                    :websocket-factory (fn [_url]
+                                         fake-socket)})]
+    (is (= []
+           (console-lines
+            (fn []
+              ((:connect! transport))
+              (.onopen fake-socket)
+              ((:send! transport) "secret")
+              ((:send! transport) fake-socket "secret")
+              (.onmessage fake-socket #js {:data "secret"})))))))
+
 (deftest make-browser-websocket-transport-close!-closes-current-socket-once
   (let [fake-socket (js-obj)
         !websocket (atom nil)

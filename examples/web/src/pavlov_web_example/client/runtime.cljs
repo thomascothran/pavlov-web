@@ -5,9 +5,16 @@
             [tech.thomascothran.pavlov.web.dom :as dom]
             [tech.thomascothran.pavlov.web.client.websocket-connection :as websocket-connection]))
 
-(defn- log
-  [& args]
-  (.log js/console (apply str "[pavlov-web-example.client] " args)))
+(defn log-server-messages
+  "Subscriber that prints the type of each message sent to or received from the
+  server. It leaves out the contents, which can hold anything a user typed."
+  [event _program]
+  (when-let [direction (case (:type event)
+                         :pavlov.web.server/send-event "sent"
+                         :pavlov.web.server/event-received "received"
+                         nil)]
+    (.log js/console (str "[pavlov-web-example.client] " direction " "
+                          (:type (:event event))))))
 
 (defn decode-event
   "Decode the example runtime's EDN websocket payloads.
@@ -58,21 +65,17 @@
                     :server-event-received
                     (b/on-any #{:pavlov.web.server/event-received}
                               (fn [event]
-                                (log "received server event type=" (:type (:event event))
-                                     (when-let [ops (:ops (:event event))]
-                                       (str " ops=" (count ops))))
                                 {:request #{(:event event)}}))}
              (seq forwarded-events)
              (assoc :forward-events
                     (b/on-any forwarded-events
                               (fn [event]
-                                (log "forwarding event to server type=" (:type event)
-                                     " payload=" (pr-str (forwarded-event->server-event event)))
                                 {:request #{{:type :pavlov.web.server/send-event
                                              :event (forwarded-event->server-event event)}}})))
              bridge-bthread
              (assoc :browser-websocket-bridge bridge-bthread))
-           page-bthreads))))
+           page-bthreads)
+     {:subscribers {:log log-server-messages}})))
 
 (defn init!
   "Initialize the example browser runtime.
@@ -92,7 +95,6 @@
          make-connection websocket-connection/make-browser-websocket-connection!
          submit-event! bp/submit-event!
          attach-dom-events! dom/attach-dom-events!}}]
-  (log "init! ws-path=" ws-path)
   (let [!program (atom nil)
         submit! #(when-let [program @!program]
                    (submit-event! program %))
@@ -112,7 +114,6 @@
     (reset! !program program)
     (when-let [start! (:start! connection)]
       (start!))
-    (log "attaching DOM events")
     (attach-dom-events! {:root root
                          :submit! submit!})
     {:program program

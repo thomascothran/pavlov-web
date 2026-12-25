@@ -5,11 +5,6 @@
             [tech.thomascothran.pavlov.web.dom.interop :as interop]))
 
 #?(:cljs
-   (defn- log
-     [& args]
-     (.log js/console (apply str "[pavlov.web.dom.op] " args))))
-
-#?(:cljs
    (defn- error
      [& args]
      (.error js/console (apply str "[pavlov.web.dom.op] " args))))
@@ -131,14 +126,9 @@
   "Run every op in `event`, even after one fails. Return a vector of
   `{:op op :error {:message message}}`, one for each op that threw."
   [query-selector event]
-  (let [ops (event->ops event)]
-    #?(:cljs
-       (log "applying event type=" (event/type event)
-            " ops=" (count ops))
-       :clj nil)
-    (reduce (fn [failures op]
-              (if-let [failure (try-op! query-selector op)]
-                (conj failures failure)
-                failures))
-            []
-            ops)))
+  (reduce (fn [failures op]
+            (if-let [failure (try-op! query-selector op)]
+              (conj failures failure)
+              failures))
+          []
+          (event->ops event)))

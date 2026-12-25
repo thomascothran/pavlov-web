@@ -120,6 +120,25 @@
     (is (= #{:pavlov.web.dom/op :pavlov.web.dom/ops} (:block bid))
         "another op should not replace the failure before it is selected")))
 
+(defn- console-lines
+  "Call `f`, and return what it printed with console.log."
+  [f]
+  (let [!lines (atom [])
+        original-log (.-log js/console)]
+    (set! (.-log js/console) (fn [& args]
+                               (swap! !lines conj (apply str args))))
+    (try
+      (f)
+      (finally
+        (set! (.-log js/console) original-log)))
+    @!lines))
+
+(deftest make-dom-op-bthread-does-not-log-ops
+  (let [document (status-document)
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))]
+    (b/notify! bthread nil)
+    (is (= [] (console-lines #(b/notify! bthread (set-status-op "ready")))))))
+
 (deftest make-dom-op-bthread-requests-nothing-when-every-op-succeeds
   (let [document (status-document)
         bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))]

@@ -114,6 +114,57 @@
                @!calls)
             "runtime should create the program, then start the manager, and cleanup through the manager")))))
 
+(defn- console-lines
+  "Call `f`, and return what it printed with console.log."
+  [f]
+  (let [!lines (atom [])
+        original-log (.-log js/console)]
+    (set! (.-log js/console) (fn [& args]
+                               (swap! !lines conj (apply str args))))
+    (try
+      (f)
+      (finally
+        (set! (.-log js/console) original-log)))
+    @!lines))
+
+(deftest log-server-messages-prints-types-but-not-contents
+  (let [log-lines (fn [event]
+                    (console-lines #(runtime/log-server-messages event nil)))
+        sent (log-lines {:type :pavlov.web.server/send-event
+                         :event {:type :login/submitted
+                                 :password "secret"}})
+        received (log-lines {:type :pavlov.web.server/event-received
+                             :event {:type :login/accepted
+                                     :token "secret"}})]
+    (is (= 1 (count sent) (count received)))
+    (is (re-find #"login/submitted" (first sent)))
+    (is (re-find #"login/accepted" (first received)))
+    (is (not-any? #(re-find #"secret" %) (into sent received)))
+    (is (= [] (log-lines {:type :dom/click})))))
+
+(deftest make-bridged-program-logs-messages-through-a-subscriber
+  (async done
+         (with-runtime-dom
+           (fn [_document _window]
+             (let [!lines (atom [])
+                   original-log (.-log js/console)
+                   program (runtime/make-bridged-program!
+                            {:query-selector (fn [_selector]
+                                               #js [])
+                             :forwarded-events #{:runtime-test/send}})]
+               (set! (.-log js/console) (fn [& args]
+                                          (swap! !lines conj (apply str args))))
+               (bp/submit-event! program {:type :runtime-test/send
+                                          :password "secret"})
+               (after-ticks 8
+                            (fn []
+                              (set! (.-log js/console) original-log)
+                              (is (= 1 (count @!lines)))
+                              (is (re-find #"runtime-test/send" (str (first @!lines))))
+                              (is (not-any? #(re-find #"secret" %) @!lines))
+                              (bp/stop! program)
+                              (done))))))))
+
 (deftest make-bridged-program-forwards-whole-events-by-default
   (async done
          (with-runtime-dom
