@@ -17,6 +17,12 @@
   (when (fn? js/WebSocket)
     (websocket/make-browser-websocket-transport opts)))
 
+(defn- add-window-listener!
+  [event-name handler]
+  (when (and (exists? js/window)
+             (.-addEventListener js/window))
+    (.addEventListener js/window event-name handler)))
+
 (defn- clear-timer!
   [!timer-id clear!]
   (when-let [timer-id @!timer-id]
@@ -60,20 +66,20 @@
 
   Reconnect policy is driven by browser-client lifecycle events, not by the
   transport or bridge. Duplicate timers are prevented, attempts are reset after a
-  successful connection, and cleanup can make all future reconnect work inert."
+  successful connection, and no reconnect work happens unless `active?` returns
+  true."
   [{:keys [reconnect-delays-ms set-timeout! clear-timeout!]}
    !transport
-   !cleaned?]
+   active?]
   (let [!timer-id (atom nil)
         !attempt (atom 0)
         clear! (fn []
+                 (reset! !attempt 0)
                  (clear-timer! !timer-id clear-timeout!))]
     {:clear! clear!
-     :connected! (fn []
-                   (reset! !attempt 0)
-                   (clear!))
+     :connected! clear!
      :disconnected! (fn []
-                      (when (and (not @!cleaned?)
+                      (when (and (active?)
                                  (nil? @!timer-id))
                         (let [attempt @!attempt
                               delay-ms (reconnect-delay-ms reconnect-delays-ms attempt)]
@@ -82,7 +88,7 @@
                                   (set-timeout!
                                    (fn []
                                      (reset! !timer-id nil)
-                                     (when-not @!cleaned?
+                                     (when (active?)
                                        ((:connect! @!transport))))
                                    delay-ms)))))}))
 
@@ -107,7 +113,7 @@
 
   This browser-client manager centralizes host orchestration that every
   websocket-backed browser runtime would otherwise need to duplicate: delayed
-  reconnects, heartbeat liveness, cleanup, and pagehide teardown. Keeping those
+  reconnects, heartbeat liveness, cleanup, and page suspension. Keeping those
   responsibilities here lets app runtimes compose pages and bthreads while the
   shared bridge remains transport-agnostic and the websocket transport remains
   focused on socket mechanics.
@@ -124,8 +130,11 @@
     default in place, which passes payloads through unchanged.
   - `:reconnect-delays-ms` and `:heartbeat-interval-ms` configure connection
     policy.
-  - timer and `:add-pagehide-listener!` functions are injectable for deterministic
-    runtimes and tests.
+  - timer, `:add-pagehide-listener!`, and `:add-pageshow-listener!` functions are
+    injectable for deterministic runtimes and tests.
+
+  The connection closes when the page is hidden (`pagehide`) and reconnects if the
+  browser restores that page, for example with the Back button (`pageshow`).
 
   Returns `{:transport ... :bridge-bthread ... :start! ... :cleanup! ...}`.
   Construction does not connect; call `:start!` to connect once, and call
@@ -144,7 +153,7 @@
     (start!)
     cleanup!)
   ```"
-  [{:keys [ws-path submit! make-transport encode decode reconnect-delays-ms heartbeat-interval-ms set-timeout! clear-timeout! set-interval! clear-interval! add-pagehide-listener!]
+  [{:keys [ws-path submit! make-transport encode decode reconnect-delays-ms heartbeat-interval-ms set-timeout! clear-timeout! set-interval! clear-interval! add-pagehide-listener! add-pageshow-listener!]
     :or {submit! (fn [_] nil)
          make-transport make-default-browser-transport
          reconnect-delays-ms [250 1000 5000 10000]
@@ -152,12 +161,12 @@
          clear-timeout! js/clearTimeout
          set-interval! js/setInterval
          clear-interval! js/clearInterval
-         add-pagehide-listener! (fn [handler]
-                                  (when (and (exists? js/window)
-                                             (.-addEventListener js/window))
-                                    (.addEventListener js/window "pagehide" handler)))}}]
+         add-pagehide-listener! #(add-window-listener! "pagehide" %)
+         add-pageshow-listener! #(add-window-listener! "pageshow" %)}}]
   (let [!transport (atom nil)
         !cleaned? (atom false)
+        !suspended? (atom false)
+        !started? (atom false)
         heartbeat (make-heartbeat-manager! {:encode encode
                                             :heartbeat-interval-ms heartbeat-interval-ms
                                             :set-interval! set-interval!
@@ -167,13 +176,28 @@
                                             :set-timeout! set-timeout!
                                             :clear-timeout! clear-timeout!}
                                            !transport
-                                           !cleaned?)
+                                           (fn []
+                                             (not (or @!cleaned? @!suspended?))))
+        disconnect! (fn []
+                      ((:clear! reconnect))
+                      ((:clear! heartbeat))
+                      (when-let [transport @!transport]
+                        ((:close! transport))))
         cleanup! (fn []
                    (when (compare-and-set! !cleaned? false true)
-                     ((:clear! reconnect))
-                     ((:clear! heartbeat))
-                     (when-let [transport @!transport]
-                       ((:close! transport)))))
+                     (disconnect!)))
+        ;; A browser can keep a hidden page in memory and restore it as it was,
+        ;; so hiding must not end the connection for good.
+        suspend! (fn [& _]
+                   (when (and (not @!cleaned?)
+                              (compare-and-set! !suspended? false true))
+                     (disconnect!)))
+        resume! (fn [& _]
+                  (when (and (compare-and-set! !suspended? true false)
+                             (not @!cleaned?)
+                             @!started?)
+                    (when-let [transport @!transport]
+                      ((:connect! transport)))))
         managed-submit! (fn [event]
                           (submit-with-lifecycle! submit! heartbeat reconnect event))
         transport (make-transport (cond-> {:url (websocket-url ws-path)
@@ -181,16 +205,17 @@
                                            :submit! managed-submit!
                                            :submit-event! managed-submit!}
                                     encode (assoc :encode encode)
-                                    decode (assoc :decode decode)))
-        !started? (atom false)]
+                                    decode (assoc :decode decode)))]
     (reset! !transport transport)
-    (add-pagehide-listener! cleanup!)
+    (add-pagehide-listener! suspend!)
+    (add-pageshow-listener! resume!)
     {:transport transport
      :bridge-bthread (when transport
                        (server/make-server-bridge-bthread submit! transport))
      :start! (fn []
                (when (and (not @!cleaned?)
                           transport
-                          (compare-and-set! !started? false true))
+                          (compare-and-set! !started? false true)
+                          (not @!suspended?))
                  ((:connect! transport))))
      :cleanup! cleanup!}))

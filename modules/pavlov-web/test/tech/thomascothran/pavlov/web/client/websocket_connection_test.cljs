@@ -558,7 +558,7 @@
     (is (fn? (:submit-event! @!transport-opts))
         "cleanup behavior is driven by the real browser transport submit-event! seam")
     (is (fn? @!pagehide-handler)
-        "the manager should register a pagehide handler that shares cleanup behavior")
+        "the manager should register a pagehide handler")
 
     ((:submit-event! @!transport-opts) disconnected-event)
     (is (= [{:id "timer-1"
@@ -585,7 +585,7 @@
     (when (fn? @!pagehide-handler)
       (@!pagehide-handler))
     (is (= 1 @!close-calls)
-        "the pagehide handler should invoke the same idempotent cleanup behavior"))
+        "pagehide after cleanup should do nothing"))
 
   (let [!pagehide-handler (atom nil)
         !close-calls (atom 0)
@@ -612,7 +612,7 @@
       (@!pagehide-handler)
       (@!pagehide-handler))
     (is (= 1 @!close-calls)
-        "invoking the pagehide handler should run the same idempotent transport cleanup as cleanup!")))
+        "repeated pagehide events should close the transport once")))
 
 (defn- make-fake-socket []
   (let [socket #js {:readyState 0 :closeCalls 0}]
@@ -685,3 +685,63 @@
     (lose-socket! (last @!sockets))
     (is (= 250 (:delay-ms (last @!timeouts)))
         "a successful connection should start the delays again")))
+
+(defn- make-page-connection! []
+  (let [!hide (atom nil)
+        !show (atom nil)]
+    (assoc (make-connection-with-fake-sockets!
+            {:add-pagehide-listener! #(reset! !hide %)
+             :add-pageshow-listener! #(reset! !show %)})
+           :hide-page! (fn [] (when-let [handler @!hide] (handler)))
+           :show-page! (fn [] (when-let [handler @!show] (handler))))))
+
+(deftest page-restored-from-the-back-forward-cache-reconnects
+  (let [{:keys [start! hide-page! show-page! !sockets !timeouts !submitted-events]}
+        (make-page-connection!)]
+    (start!)
+    (show-page!)
+    (is (= 1 (count @!sockets))
+        "the pageshow of an ordinary page load should not open another socket")
+
+    (open-socket! (first @!sockets))
+    (hide-page!)
+    (is (= 1 (.-closeCalls (first @!sockets))))
+    (is (empty? @!timeouts)
+        "a hidden page should not schedule reconnects")
+
+    (show-page!)
+    (is (= 2 (count @!sockets)))
+    (open-socket! (last @!sockets))
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/disconnected}
+            {:type :pavlov.web.server/connected}]
+           @!submitted-events))
+
+    (lose-socket! (last @!sockets))
+    (is (= [250] (mapv :delay-ms @!timeouts))
+        "a restored page should reconnect after later outages")))
+
+(deftest hiding-the-page-cancels-a-pending-reconnect
+  (let [{:keys [start! hide-page! show-page! !sockets !timeouts !cleared-timeouts]}
+        (make-page-connection!)]
+    (start!)
+    (lose-socket! (first @!sockets))
+    (hide-page!)
+    (is (= (mapv :id @!timeouts) @!cleared-timeouts))
+    (show-page!)
+    (is (= 2 (count @!sockets))
+        "restoring the page should connect at once instead of waiting")))
+
+(deftest restoring-the-page-does-not-undo-cleanup-or-start-the-connection
+  (let [{:keys [start! cleanup! hide-page! show-page! !sockets]}
+        (make-page-connection!)]
+    (hide-page!)
+    (show-page!)
+    (is (= 0 (count @!sockets))
+        "only start! should make the first connection")
+    (start!)
+    (hide-page!)
+    (cleanup!)
+    (show-page!)
+    (is (= 1 (count @!sockets))
+        "cleanup! should be permanent")))

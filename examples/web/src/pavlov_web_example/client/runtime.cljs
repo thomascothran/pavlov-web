@@ -26,7 +26,8 @@
    :heartbeat-interval-ms
    :set-interval!
    :clear-interval!
-   :add-pagehide-listener!])
+   :add-pagehide-listener!
+   :add-pageshow-listener!])
 
 (defn- with-supplied-manager-lifecycle-options
   [connection-opts runtime-opts]
