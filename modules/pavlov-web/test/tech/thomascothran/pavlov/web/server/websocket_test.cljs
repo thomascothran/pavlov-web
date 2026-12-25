@@ -103,6 +103,34 @@
                  ((:send! transport) "outbound payload")))
     (is (= [] @!sent-payloads))))
 
+(deftest make-browser-websocket-transport-send!-while-connecting-keeps-the-pending-socket
+  (let [fake-socket (js-obj)
+        !sent-payloads (atom [])
+        !submitted-events (atom [])
+        _ (set! (.-readyState fake-socket) 0)
+        _ (aset fake-socket "send"
+                (fn [payload]
+                  (swap! !sent-payloads conj payload)))
+        transport (websocket/make-browser-websocket-transport
+                   {:url "wss://example.test/ws"
+                    :submit-event! (fn [event]
+                                     (swap! !submitted-events conj event))
+                    :websocket-factory (fn [_url]
+                                         fake-socket)})]
+    ((:connect! transport))
+    (is (thrown? js/Error
+                 ((:send! transport) "too early")))
+    (is (thrown? js/Error
+                 ((:send! transport) fake-socket "too early")))
+    (is (= [] @!submitted-events)
+        "an early send should not report the connecting socket as lost")
+
+    (set! (.-readyState fake-socket) 1)
+    (.onopen fake-socket)
+    ((:send! transport) "outbound payload")
+    (is (= [{:type :pavlov.web.server/connected}] @!submitted-events))
+    (is (= ["outbound payload"] @!sent-payloads))))
+
 (deftest make-browser-websocket-transport-onmessage-filters-transport-heartbeat
   (let [raw-payload "heartbeat wire payload"
         heartbeat-event {:type :pavlov.web.server/heartbeat}
@@ -194,7 +222,8 @@
     (is (= {:wait-on #{:pavlov.web.server/connected}
             :block #{:pavlov.web.server/send-event}}
            (b/notify! bridge nil)))
-    (is (nil? @!websocket))
+    (is (identical? fake-socket @!websocket)
+        "the socket should be tracked while it is still connecting")
     (when-let [onopen (.-onopen fake-socket)]
       (onopen))
     (is (identical? fake-socket @!websocket))
