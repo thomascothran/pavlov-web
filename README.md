@@ -8,7 +8,7 @@ behavioral programming library.
 | Path | Contents |
 | --- | --- |
 | `modules/pavlov-web` | The published library. See its [README](modules/pavlov-web/README.md). |
-| `examples/web` | Example app: browser-only page and Game of Life. |
+| `examples/web` | Example app: browser-only page, Game of Life, and a sign-up form. |
 | `dev/dev.clj` | Development entry point. |
 
 Check out [pavlov](https://github.com/thomascothran/pavlov) next to this
@@ -26,7 +26,7 @@ devenv up
 
 | Service | Address |
 | --- | --- |
-| Example app | <http://localhost:5080/browser-only> and `/game-of-life` |
+| Example app | <http://localhost:5080/browser-only>, `/game-of-life` and `/sign-up` |
 | nREPL (with shadow-cljs and piggieback) | 9908 |
 | shadow-cljs UI | <http://localhost:9640> |
 
@@ -45,8 +45,12 @@ clj -X:test                      # JVM
 clojure -M:dev:test -m shadow.cljs.devtools.cli compile test \
   --config-merge '{:autorun false}' && node out/node-tests.js
 (cd modules/pavlov-web && npm ci && npm run test:squint)
-(cd examples/web && npm ci && npm run test:squint && npm run test:browser:squint)
+(cd examples/web && npm ci && npm run test:squint)
+(cd examples/web && npm run test:browser)   # Chrome, both compilers
 ```
+
+The browser tests build both bundles, start the example server on port 5181, and
+restart it during the run. Set `CHROME_BIN` if Chrome is not in a usual place.
 
 ## Release
 

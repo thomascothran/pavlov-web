@@ -129,6 +129,18 @@
 (deftest pages-do-not-check-the-origin
   (is (= 200 (:status (connect "/game-of-life" "http://evil.test")))))
 
+(deftest sign-up-saves-a-submission
+  (let [response ((server/app-handler)
+                  {:request-method :post
+                   :uri "/sign-up/submissions"
+                   :headers {"content-type" "application/json"
+                             "accept" "application/json"}
+                   :body (java.io.ByteArrayInputStream.
+                          (.getBytes "{\"email\":\"a@b.c\",\"plan\":\"pro\",\"topic\":[],\"newsletter\":[\"yes\"]}"))})]
+    (is (= 201 (:status response)))
+    (is (= "{\"message\":\"a@b.c joined the pro plan. Topics: none. Newsletter: yes.\"}"
+           (slurp (:body response))))))
+
 (defn -main []
   (let [{:keys [fail error]} (clojure.test/run-tests 'pavlov-web-example.routes-test)]
     (when (pos? (+ fail error))

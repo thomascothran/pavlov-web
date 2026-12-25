@@ -46,11 +46,11 @@
 
 <h2 id="verdict">Verdict</h2>
 <p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. Findings 13 to 20 are still open; none of them is critical or high.</p>
-<p><strong>It still needs work before real use.</strong> The biggest gap is that CI never opens a real browser. Most of the fixed bugs passed every existing test, because the fakes behaved differently from a browser. The browser checks for these fixes were one-off scripts that are not in the repository.</p>
+<p><strong>CI now runs the example app in Chrome</strong>, on the optimized ClojureScript build and the Squint build. Most of the fixed bugs had passed every existing test, because the fakes behaved differently from a browser. Against the original library and game server, 9 of the 15 browser tests fail.</p>
+<p><strong>It still needs work before real use:</strong> the open findings below, documentation, and the release process.</p>
 
 <h2 id="order">Suggested order of work</h2>
 <ol>
-  <li><strong>Run a real browser in CI</strong>, for both compilers: clicks, a server restart, the Back button, form values and a real fetch. This protects what was just fixed.</li>
   <li><strong>Fix what loses data or misreports it:</strong> <a href="#f13">13</a>, <a href="#f14">14</a>, <a href="#f17">17</a>.</li>
   <li><strong>Detect dead connections:</strong> <a href="#f18">18</a>.</li>
   <li><strong>Finish the DOM event API:</strong> <a href="#f15">15</a>, <a href="#f16">16</a>.</li>
@@ -142,7 +142,6 @@
   <li>Keydown events omit <code>isComposing</code>, so Enter pressed during Japanese or Chinese text entry looks like a normal Enter.</li>
   <li>The codec defaults to <code>identity</code>, which cannot send Clojure data. EDN would be a better default.</li>
   <li>Over the socket, ClojureScript sends form field names as strings (<code>"email"</code>) and Squint sends them as keywords (<code>:email</code>).</li>
-  <li>The INITIALIZE button on the browser-only Squint page probably does nothing (from reading). Squint sends the event type as a string and that server expects a keyword.</li>
   <li>DOM ops and sends still run inside bthreads, although core documents that step functions should have no side effects. This was kept so that programs do not have to change their setup. Model checking such a program in ClojureScript would perform real DOM writes.</li>
   <li>The library uses <code>b/on</code> and <code>b/on-any</code>, which core has deprecated. Each use adds a compiler warning.</li>
   <li><code>game_of_life/shell.html</code> is no longer used by any code, and <code>web.cljc</code> is an empty namespace.</li>
@@ -177,7 +176,7 @@
 </ul>
 <h3>Tests</h3>
 <ul>
-  <li>Run a browser test in CI for both compilers, including an outage, the Back button, form values and a real fetch. A smoke test exists, but CI does not run it and it covers only the Squint build.</li>
+  <li>The browser tests cover Chrome only, not Firefox or Safari.</li>
   <li>Add model checks for the bridge and reconnect behavior. Pavlov's model checker suits these well, and no test uses it yet.</li>
 </ul>
 <h3>Documentation</h3>
@@ -188,7 +187,7 @@
 </ul>
 <h3>Release process</h3>
 <ul>
-  <li><strong>Releases skip the browser tests.</strong> <code>deploy</code> runs only the JVM suite, although most of the library is browser code. It also does not check for a clean tree or the <code>master</code> branch.</li>
+  <li><strong>Releases skip most tests.</strong> <code>deploy</code> runs only the JVM suite, although most of the library is browser code. It also does not check for a clean tree or the <code>master</code> branch.</li>
   <li><strong>The published combination is not tested in CI.</strong> CI uses the latest Pavlov core, while the jar depends on 5.3.326. The JVM suite does pass against 5.3.326 today; I did not run the ClojureScript suite against it. CI can also break because of an unrelated core commit.</li>
   <li><strong>Version numbers can collide.</strong> The version is the commit count, so two branches of equal length get the same number. The POM names a <code>v5.4.N</code> tag, but nothing creates it.</li>
 </ul>
@@ -204,7 +203,7 @@
 
 <h2 id="method">How this was checked</h2>
 <p>I read all library and example source, ran the JVM, ClojureScript and Squint suites, and built the release bundles and the jar. I then wrote reproduction scripts for the suspected bugs and ran the browser cases in headless Chrome 159, with control runs for the Back button and shutdown cases. Browser behavior was checked in Chrome only, not Firefox or Safari.</p>
-<p>For the update, all suites pass at <code>7710c40</code>: 38 JVM tests, 136 ClojureScript tests, and 113 + 23 Squint tests. The repository's Squint browser smoke test passes too. The main fixes were also checked in Chrome, mostly on both the ClojureScript and Squint builds. For the remaining findings, I read the current code and confirmed that each still applies, but did not reproduce them again.</p>
+<p>For the update, all suites pass at <code>7710c40</code>: 38 JVM tests, 136 ClojureScript tests, and 113 + 23 Squint tests. The main fixes were also checked in Chrome, mostly on both the ClojureScript and Squint builds. The browser test suite was added afterwards. For the remaining findings, I read the current code and confirmed that each still applies, but did not reproduce them again.</p>
 
 </main>
 </body>

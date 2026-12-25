@@ -39,13 +39,16 @@
                    ::capture
                    (fn [selected-event _]
                      (swap! !selected-events conj selected-event)))
-    (bp/submit-event! program {:type :pavlov.web.server/event-received
-                               :event {:type :browser-only/initialize-clicked}})
+    (doseq [type [:browser-only/initialize-clicked
+                  ;; Squint clients send event types as strings.
+                  "browser-only/initialize-clicked"]]
+      (bp/submit-event! program {:type :pavlov.web.server/event-received
+                                 :event {:type type}}))
     @(bp/stop! program)
-    (is (some #(= {:type :pavlov.web.server/send-event
-                   :event expected-initialize-dom-op-event}
-                 (select-keys % [:type :event]))
-               @!selected-events))))
+    (is (= 2 (count (filter #(= {:type :pavlov.web.server/send-event
+                                 :event expected-initialize-dom-op-event}
+                                (select-keys % [:type :event]))
+                            @!selected-events))))))
 
 (deftest handler-returns-ring-websocket-listener-that-roundtrips-one-initialize-click
   (let [handler-fn (requiring-resolve websocket-handler-var)

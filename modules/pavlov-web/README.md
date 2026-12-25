@@ -16,7 +16,7 @@ Compose the pending-state bthread with a Fetch handler registered through
    {:subscribers
     {:http (io/make-subscriber!
             {:pavlov.web.fetch/request
-             (fetch/make-fetch-handler js/fetch)})}}))
+             (fetch/make-fetch-handler js/globalThis.fetch)})}}))
 
 (bp/submit-event! program
                   {:type :pavlov.web.fetch/request
@@ -27,6 +27,9 @@ Compose the pending-state bthread with a Fetch handler registered through
                    :response-event-type :tasks/loaded
                    :error-event-type :tasks/load-failed})
 ```
+
+Use `js/globalThis.fetch` rather than `js/fetch`. Squint compiles `js/fetch` to
+`fetch`, which here is the namespace alias.
 
 The bthread requests correlated pending state but performs no IO. The subscriber
 starts Fetch and reports response/error events to its originating program. The

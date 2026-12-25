@@ -6,8 +6,9 @@
     "dev:squint": "vite",
     "build:squint": "vite build",
     "squint:compile": "rm -rf out/squint-js && squint compile",
-    "test:browser:squint": "npm run build:squint && node browser-smoke.mjs",
-    "test:squint": "npm run squint:compile && node out/squint-js/pavlov_web_example_runner.js"
+    "test:squint": "npm run squint:compile && node out/squint-js/pavlov_web_example_runner.js",
+    "build:cljs": "cd ../.. && clojure -M:dev -m shadow.cljs.devtools.cli release web-browser-only",
+    "test:browser": "npm run build:squint && npm run build:cljs && node --test browser-test.mjs"
   },
   "dependencies": {
     "squint-cljs": "0.16.220"
