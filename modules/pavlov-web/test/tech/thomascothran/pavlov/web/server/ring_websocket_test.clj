@@ -226,6 +226,7 @@
              :event decoded-event}
             {:type :pavlov.web.server/disconnected}]
            @!submitted-events))
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bthread {:type :some/other-event})))))

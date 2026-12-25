@@ -2,6 +2,7 @@
   (:require [cljs.test :refer [async deftest is]]
             [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.bthread :as b]
+            [tech.thomascothran.pavlov.web.server :as server]
             [pavlov-web-example.client.runtime :as runtime]
             ["jsdom" :refer [JSDOM]]))
 
@@ -185,9 +186,40 @@
                             (fn []
                               (is (= [event {:type :pavlov.web.server/send-event
                                              :event event}]
-                                     @!events))
+                                     (mapv #(dissoc % :on-send-failure-type) @!events)))
                               (bp/stop! program)
                               (done))))))))
+
+(deftest make-bridged-program-sends-unsent-events-in-order-after-reconnecting
+  (async done
+         (with-runtime-dom
+           (fn [_document _window]
+             (let [!sent (atom [])
+                   connected {:type :pavlov.web.server/connected}
+                   disconnected {:type :pavlov.web.server/disconnected}
+                   click (fn [id] {:type :runtime-test/send :id id})
+                   program (runtime/make-bridged-program!
+                            {:query-selector (fn [_selector]
+                                               #js [])
+                             :bridge-bthread (server/make-server-bridge-bthread
+                                              nil
+                                              {:send! #(swap! !sent conj (:id %))
+                                               :encode identity})
+                             :forwarded-events #{:runtime-test/send}})]
+               (doseq [event [(click 1) connected (click 2)
+                              disconnected (click 3) (click 4) (click 5)]]
+                 (bp/submit-event! program event))
+               (after-ticks 8
+                            (fn []
+                              (is (= [1 2] @!sent)
+                                  "a click before the first connection should be sent once connected")
+                              (bp/submit-event! program connected)
+                              (bp/submit-event! program (click 6))
+                              (after-ticks 8
+                                           (fn []
+                                             (is (= [1 2 3 4 5 6] @!sent))
+                                             (bp/stop! program)
+                                             (done))))))))))
 
 (deftest make-bridged-program-composes-dom-page-bthreads-and-forwards-configured-events
   (async done

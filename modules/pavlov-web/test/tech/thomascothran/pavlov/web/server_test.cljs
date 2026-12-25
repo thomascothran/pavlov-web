@@ -1,12 +1,13 @@
 (ns tech.thomascothran.pavlov.web.server-test
-  (:require [cljs.test :refer [deftest is]]
+  (:require [cljs.test :refer [async deftest is]]
+            [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.server :as server]))
 
 (deftest server-namespace-loads
   (is true))
 
-(deftest make-server-bridge-bthread-blocks-send-events-until-connected
+(deftest make-server-bridge-bthread-does-not-block-send-events-before-connecting
   (let [bthread (server/make-server-bridge-bthread
                  (fn [_] nil)
                  {:connect! (fn [& _] nil)
@@ -14,8 +15,9 @@
                   :close! (fn [& _] nil)
                   :encode identity
                   :decode identity})]
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bthread nil)))))
 
 (deftest make-server-bridge-bthread-encodes-and-sends-semantic-event-after-connected-using-current-websocket
@@ -46,7 +48,7 @@
             [:send! websocket-handle encoded-payload]]
            @!calls))))
 
-(deftest make-server-bridge-bthread-blocks-send-events-again-after-disconnected
+(deftest make-server-bridge-bthread-does-not-block-send-events-after-disconnected
   (let [bthread (server/make-server-bridge-bthread
                  (fn [_] nil)
                  {:connect! (fn [& _] nil)
@@ -56,8 +58,9 @@
                    :decode identity})]
     (b/notify! bthread nil)
     (b/notify! bthread {:type :pavlov.web.server/connected})
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bthread {:type :pavlov.web.server/disconnected})))))
 
 (deftest make-server-bridge-bthread-does-not-call-connect-on-initialization
@@ -71,8 +74,9 @@
                   :close! (fn [& _] nil)
                   :encode identity
                   :decode identity})]
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bthread nil)))
     (is (= []
            @!connect-calls))))
@@ -84,8 +88,9 @@
                   :close! (fn [& _] nil)
                   :encode identity
                   :decode identity})]
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bthread nil)))))
 
 (deftest make-server-bridge-bthread-transitions-between-connected-and-disconnected-from-host-submitted-events
@@ -95,13 +100,15 @@
                   :close! (fn [& _] nil)
                   :encode identity
                   :decode identity})]
-    (is (= {:wait-on #{:pavlov.web.server/send-event
-                       :pavlov.web.server/disconnected}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (do
              (b/notify! bthread nil)
              (b/notify! bthread {:type :pavlov.web.server/connected}))))
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bthread {:type :pavlov.web.server/disconnected})))))
 
 (deftest make-server-bridge-bthread-allows-host-submitted-event-received-events
@@ -115,12 +122,13 @@
                     :encode identity
                     :decode identity})]
     (b/notify! bthread nil)
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bthread {:type :pavlov.web.server/event-received
                                :event decoded-event})))))
 
-(deftest make-server-bridge-bthread-requests-on-error-follow-up-when-send-throws
+(deftest make-server-bridge-bthread-requests-failure-event-when-send-throws
   (let [semantic-event {:type :task.command/create
                         :request/id #uuid "11111111-1111-1111-1111-111111111111"
                         :task/name "Take out trash"}
@@ -136,23 +144,25 @@
     (b/notify! bthread {:type :pavlov.web.server/connected})
     (let [bid (b/notify! bthread {:type :pavlov.web.server/send-event
                                   :event semantic-event
-                                  :on-error-event-type :task.command/send-failed})
+                                  :on-send-failure-type :task.command/send-failed})
           requested-events (:request bid)
           error-event (first requested-events)]
-      (is (= {:wait-on #{:pavlov.web.server/send-event
-                         :pavlov.web.server/disconnected}}
+      (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
              (select-keys bid [:wait-on])))
       (is (= 1 (count requested-events)))
       (is (= :task.command/send-failed
              (:type error-event)))
       (is (= semantic-event
              (:event error-event)))
+      (is (= :send-error (:reason error-event)))
       (is (map? error-event))
        (is (map? (:error error-event)))
        (is (= "socket not writable"
               (get-in error-event [:error :message]))))))
 
-(deftest make-server-bridge-bthread-requests-same-on-error-follow-up-when-encode-throws
+(deftest make-server-bridge-bthread-requests-failure-event-when-encode-throws
   (let [semantic-event {:type :task.command/create
                         :request/id #uuid "11111111-1111-1111-1111-111111111111"
                         :task/name "Take out trash"}
@@ -169,17 +179,19 @@
     (b/notify! bthread {:type :pavlov.web.server/connected})
     (let [bid (b/notify! bthread {:type :pavlov.web.server/send-event
                                   :event semantic-event
-                                  :on-error-event-type :task.command/send-failed})
+                                  :on-send-failure-type :task.command/send-failed})
           requested-events (:request bid)
           error-event (first requested-events)]
-      (is (= {:wait-on #{:pavlov.web.server/send-event
-                         :pavlov.web.server/disconnected}}
+      (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
              (select-keys bid [:wait-on])))
       (is (= 1 (count requested-events)))
       (is (= :task.command/send-failed
              (:type error-event)))
       (is (= semantic-event
              (:event error-event)))
+      (is (= :send-error (:reason error-event)))
       (is (map? error-event))
       (is (map? (:error error-event)))
       (is (= "encode exploded"
@@ -226,6 +238,111 @@
              :event decoded-event}
             {:type :pavlov.web.server/disconnected}]
            @!submitted-events))
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bthread {:type :some/other-event})))))
+
+(defn- send-task [id]
+  {:type :pavlov.web.server/send-event
+   :event {:type :task/create :id id}
+   :on-send-failure-type :task/not-sent})
+
+(defn- select-events!
+  "Run a program with a bridge, submit `events`, and pass the selected events to
+  `on-selected`. `send!` receives the program and the payload."
+  [send! bthreads events on-selected]
+  (let [!program (atom nil)
+        !selected (atom [])
+        program (bp/make-program!
+                 (merge {:bridge (server/make-server-bridge-bthread
+                                  nil
+                                  {:send! #(send! @!program %)
+                                   :encode identity})}
+                        bthreads)
+                 {:subscribers {:record (fn [event _]
+                                          (swap! !selected conj event))}})]
+    (reset! !program program)
+    (doseq [event events]
+      (bp/submit-event! program event))
+    (js/setTimeout (fn []
+                     (bp/stop! program)
+                     (on-selected @!selected))
+                   20)))
+
+(deftest every-send-while-disconnected-requests-its-failure-event
+  (async done
+         (let [!sent (atom [])]
+           (select-events!
+            (fn [_program payload] (swap! !sent conj payload))
+            {}
+            [(send-task 1)
+             {:type :pavlov.web.server/connected}
+             {:type :pavlov.web.server/disconnected}
+             (send-task 2)
+             (send-task 3)]
+            (fn [selected]
+              (is (= [] @!sent))
+              (is (= (mapv (fn [id]
+                             {:type :task/not-sent
+                              :event {:type :task/create :id id}
+                              :reason :disconnected})
+                           [1 2 3])
+                     (filterv #(= :task/not-sent (:type %)) selected)))
+              (done))))))
+
+(deftest failure-event-survives-a-disconnection-reported-by-the-failed-send
+  (async done
+         (select-events!
+          (fn [program _payload]
+            (bp/submit-event! program {:type :pavlov.web.server/disconnected})
+            (throw (js/Error. "socket is not open")))
+          {}
+          [{:type :pavlov.web.server/connected}
+           (send-task 1)]
+          (fn [selected]
+            (is (= 1 (count (filter #(= :pavlov.web.server/disconnected (:type %))
+                                    selected))))
+            (is (= [{:type :task/not-sent
+                     :event {:type :task/create :id 1}
+                     :reason :send-error
+                     :error {:message "socket is not open"}}]
+                   (filterv #(= :task/not-sent (:type %)) selected)))
+            (done)))))
+
+(deftest bridge-keeps-requesting-the-failure-event-when-the-connection-changes
+  (let [bthread (server/make-server-bridge-bthread
+                 nil {:send! (fn [_] nil) :encode identity})
+        _ (b/notify! bthread nil)
+        bid (b/notify! bthread (send-task 1))]
+    (is (= #{:pavlov.web.server/send-event} (:block bid))
+        "another send should not replace the failure before it is selected")
+    (is (= bid (b/notify! bthread {:type :pavlov.web.server/connected})))
+    (is (nil? (:request (b/notify! bthread (first (:request bid)))))
+        "the failure should be requested only until it is selected")))
+
+(deftest requesting-bthread-controls-what-follows-a-failed-send
+  (async done
+         (select-events!
+          (fn [_program _payload] nil)
+          {:task (b/bids [{:wait-on #{:task/save-clicked}}
+                          {:request #{(send-task 1)}}
+                          {:wait-on #{:task/not-sent}}
+                          {:request #{{:type :task/show-offline-message}}}])}
+          [{:type :task/save-clicked}]
+          (fn [selected]
+            (is (= [:task/save-clicked
+                    :pavlov.web.server/send-event
+                    :task/not-sent
+                    :task/show-offline-message]
+                   (mapv :type selected)))
+            (done)))))
+
+(deftest failed-send-without-a-failure-type-requests-nothing
+  (let [bthread (server/make-server-bridge-bthread
+                 nil {:send! (fn [_] nil) :encode identity})]
+    (b/notify! bthread nil)
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
+           (b/notify! bthread (dissoc (send-task 1) :on-send-failure-type))))))

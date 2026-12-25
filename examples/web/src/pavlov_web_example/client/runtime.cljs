@@ -6,11 +6,11 @@
             [tech.thomascothran.pavlov.web.client.websocket-connection :as websocket-connection]))
 
 (defn log-server-messages
-  "Subscriber that prints the type of each message sent to or received from the
+  "Subscriber that prints the type of each event going to or coming from the
   server. It leaves out the contents, which can hold anything a user typed."
   [event _program]
   (when-let [direction (case (:type event)
-                         :pavlov.web.server/send-event "sent"
+                         :pavlov.web.server/send-event "sending"
                          :pavlov.web.server/event-received "received"
                          nil)]
     (.log js/console (str "[pavlov-web-example.client] " direction " "
@@ -45,6 +45,40 @@
           connection-opts
           manager-lifecycle-option-keys))
 
+(defn make-forward-events-bthread
+  "Send each forwarded event to the server, in order. If one is not sent, keep it
+  and any later ones until the connection is back."
+  [forwarded-events forwarded-event->server-event]
+  (let [wait-on (into #{:pavlov.web.server/connected
+                        :pavlov.web.server/send-event
+                        ::not-sent}
+                      forwarded-events)]
+    (b/step
+     (fn [state event]
+       (let [{:keys [unsent] :as state} (or state {:unsent [] :offline? false})
+             state' (cond
+                      (contains? forwarded-events (:type event))
+                      (assoc state :unsent
+                             (conj unsent (forwarded-event->server-event event)))
+
+                      ;; Our own request was selected, so the bridge has tried it.
+                      (= ::not-sent (:on-send-failure-type event))
+                      (assoc state :unsent (vec (rest unsent)))
+
+                      (= ::not-sent (:type event))
+                      {:unsent (into [(:event event)] unsent) :offline? true}
+
+                      (= :pavlov.web.server/connected (:type event))
+                      (assoc state :offline? false)
+
+                      :else state)]
+         [state'
+          (cond-> {:wait-on wait-on}
+            (and (seq (:unsent state')) (not (:offline? state')))
+            (assoc :request #{{:type :pavlov.web.server/send-event
+                               :event (first (:unsent state'))
+                               :on-send-failure-type ::not-sent}}))])))))
+
 (defn make-bridged-program!
   "Compose the example browser program from app, DOM, and manager bridge bthreads.
 
@@ -68,10 +102,8 @@
                                 {:request #{(:event event)}}))}
              (seq forwarded-events)
              (assoc :forward-events
-                    (b/on-any forwarded-events
-                              (fn [event]
-                                {:request #{{:type :pavlov.web.server/send-event
-                                             :event (forwarded-event->server-event event)}}})))
+                    (make-forward-events-bthread forwarded-events
+                                                 forwarded-event->server-event))
              bridge-bthread
              (assoc :browser-websocket-bridge bridge-bthread))
            page-bthreads)

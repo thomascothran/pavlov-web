@@ -65,7 +65,7 @@
   [bridge event]
   (notify-bridge! bridge {:type :pavlov.web.server/send-event
                           :event event
-                          :on-error-event-type send-failed-event-type}))
+                          :on-send-failure-type send-failed-event-type}))
 
 (defn- remove-stale-client!
   [{:keys [!clients !program]} client-id]

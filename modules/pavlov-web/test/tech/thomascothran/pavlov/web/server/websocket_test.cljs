@@ -291,8 +291,9 @@
       (is (identical? fake-socket connection)))
     (is (= [[url nil]]
            @!factory-calls))
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bridge nil)))
     (is (identical? fake-socket @!websocket)
         "the socket should be tracked while it is still connecting")
@@ -309,8 +310,9 @@
              {:type :pavlov.web.server/disconnected}]
            @!submitted-events))
     (is (nil? @!websocket))
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bridge {:type :some/other-event})))))
 
 (deftest make-server-bridge-bthread-does-not-start-browser-transport-a-second-time-after-host-connects-it
@@ -357,8 +359,9 @@
     (reset! !bridge bridge)
     (is (= [[url nil]]
            @!factory-calls))
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bridge nil)))
     (is (= [[url nil]]
            @!factory-calls))

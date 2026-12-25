@@ -45,6 +45,41 @@ explicit-submit subscriber contract, including directly submitted pending state.
 Do not install both the legacy subscriber and the new IO path for the same
 requests, or pair the legacy subscriber with the pending-state bthread.
 
+## Sending events to the server
+
+Request `:pavlov.web.server/send-event` to send an event. The library does not
+keep or retry events that cannot be sent. The bthread that requests the send
+decides what follows, by naming an event type for the failure:
+
+```clojure
+(b/bids
+ [{:wait-on #{:task/save-clicked}}
+  {:request #{{:type :pavlov.web.server/send-event
+               :event {:type :task/create :id 1}
+               :on-send-failure-type :task/not-sent}}}
+  {:wait-on #{:task/not-sent}}
+  {:request #{{:type :task/show-offline-message}}}])
+```
+
+The failure event contains the event that was not sent:
+
+```clojure
+{:type :task/not-sent
+ :event {:type :task/create :id 1}
+ :reason :disconnected}
+```
+
+`:reason` is `:disconnected`, or `:send-error` with an `:error` message if
+encoding or sending threw. Without `:on-send-failure-type`, a failed send only
+prints a warning. No failure event does not mean that the server received the
+event; for that, have the server reply.
+
+To keep events while offline, see `make-forward-events-bthread` in the
+[example app](../../examples/web/src/pavlov_web_example/client/runtime.cljs).
+
+**Migration:** `:on-send-failure-type` replaces `:on-error-event-type`. Sends
+used to be blocked while disconnected, and now fail instead.
+
 ## Logging messages
 
 The library prints warnings and errors to the console, but not messages, because
@@ -56,7 +91,7 @@ ordinary events, so add a subscriber to log them:
   [event _program]
   (case (:type event)
     :pavlov.web.server/send-event
-    (js/console.log "sent" (str (:type (:event event))))
+    (js/console.log "sending" (str (:type (:event event))))
 
     :pavlov.web.server/event-received
     (js/console.log "received" (str (:type (:event event))))

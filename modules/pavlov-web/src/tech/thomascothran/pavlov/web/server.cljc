@@ -9,59 +9,52 @@
   (= heartbeat-type (or (:type event)
                         (some-> event event/type))))
 
-(def ^:private disconnected-bid
-  {:wait-on #{:pavlov.web.server/connected}
-   :block #{:pavlov.web.server/send-event}})
+(def ^:private idle-bid
+  {:wait-on #{:pavlov.web.server/connected
+              :pavlov.web.server/disconnected
+              :pavlov.web.server/send-event}})
 
-(def ^:private connected-bid
-  {:wait-on #{:pavlov.web.server/send-event
-              :pavlov.web.server/disconnected}})
+(defn- bridge-bid
+  "Request `failure` until it is selected. Another send would replace this bid
+  and lose the failure, so sends are blocked in the meantime."
+  [failure]
+  (cond-> idle-bid
+    failure (assoc :request #{failure}
+                   :block #{:pavlov.web.server/send-event})))
 
-(defn- transition-to-disconnected []
-  [:disconnected disconnected-bid])
+(defn- warn-unreported-failure!
+  "Leaves out the event's contents, which can hold anything a user typed."
+  [send-event reason]
+  (let [message (str "[pavlov.web.server] event not sent, and no"
+                     " :on-send-failure-type given. type="
+                     (some-> (:event send-event) event/type)
+                     " reason=" reason)]
+    #?(:clj (binding [*out* *err*] (println message))
+       :cljs (.warn js/console message))))
 
-(defn- transition-to-connected []
-  [:connected connected-bid])
+(defn- send-failure
+  "The event to request for a failed send, or nil if the sender named none."
+  [send-event reason error]
+  (if-let [failure-type (:on-send-failure-type send-event)]
+    (cond-> {:type failure-type
+             :event (:event send-event)
+             :reason reason}
+      error (assoc :error {:message (ex-message error)}))
+    (warn-unreported-failure! send-event reason)))
 
-(defn- transition-to-connected-with-error-request
-  [incoming-event error]
-  [:connected
-   (assoc connected-bid
-          :request
-          #{{:type (:on-error-event-type incoming-event)
-             :event (:event incoming-event)
-             :error {:message (ex-message error)}}})])
-
-(defn- handle-outbound-send! [encode send! !websocket incoming-event]
-  (try
-    (let [encoded-event (encode (:event incoming-event))]
-      (if (some? !websocket)
-        (send! @!websocket encoded-event)
-        (send! encoded-event)))
-    (transition-to-connected)
-    (catch #?(:clj Throwable :cljs :default) error
-      (if-let [_ (:on-error-event-type incoming-event)]
-        (transition-to-connected-with-error-request incoming-event error)
-        (transition-to-connected)))))
-
-(defn- disconnected-step [incoming-event]
-  (if (= :pavlov.web.server/connected
-         (some-> incoming-event event/type))
-    (transition-to-connected)
-    (transition-to-disconnected)))
-
-(defn- connected-step [encode send! !websocket incoming-event]
-  (case (some-> incoming-event event/type)
-    :pavlov.web.server/disconnected
-    (transition-to-disconnected)
-
-    :pavlov.web.server/send-event
-    (handle-outbound-send! encode send! !websocket incoming-event)
-
-    (transition-to-connected)))
-
-(defn- initialize-bridge! [_submit-event! _connect! _decode]
-  (transition-to-disconnected))
+(defn- try-send!
+  "Send the event. Return nil, or the event to request if it was not sent."
+  [encode send! !websocket connected? send-event]
+  (if-not connected?
+    (send-failure send-event :disconnected nil)
+    (try
+      (let [encoded-event (encode (:event send-event))]
+        (if (some? !websocket)
+          (send! @!websocket encoded-event)
+          (send! encoded-event))
+        nil)
+      (catch #?(:clj Throwable :cljs :default) error
+        (send-failure send-event :send-error error)))))
 
 (defn make-server-bridge-bthread
   "Creates a transport-agnostic bridge bthread for one remote connection.
@@ -80,12 +73,17 @@
    interface compatibility even though this bridge does not currently call it.
 
   Behavior:
-  - Starts disconnected, waiting on `:pavlov.web.server/connected` and blocking
-    `:pavlov.web.server/send-event`
-   - After connection, handles `:pavlov.web.server/send-event` by encoding
-     `(:event incoming-event)` and passing the payload to `send!`
-  - If `encode` or `send!` throws and the incoming send event provides
-    `:on-error-event-type`, requests the configured pure-data follow-up event
+  - Starts disconnected, and follows `:pavlov.web.server/connected` and
+    `:pavlov.web.server/disconnected`.
+  - Handles `:pavlov.web.server/send-event` by encoding `(:event incoming-event)`
+    and passing the payload to `send!`.
+  - Sends are not blocked or kept while disconnected: they fail at once. The
+    sender decides what follows. If its event has `:on-send-failure-type`, the
+    bridge requests
+    `{:type on-send-failure-type :event event :reason reason}`,
+    where `reason` is `:disconnected`, or `:send-error` if `encode` or `send!`
+    threw. A `:send-error` also has `:error {:message message}`.
+  - Further sends are blocked until that failure event is selected.
 
   Example:
   (make-server-bridge-bthread
@@ -94,14 +92,21 @@
      :send! send!
      :encode encode
      :decode decode})"
-  [submit-event! {:keys [connect! send! close! encode decode !websocket]}]
+  [_submit-event! {:keys [send! encode !websocket]}]
   (b/step
-   (fn [state incoming-event]
-     (if (nil? state)
-       (initialize-bridge! submit-event! connect! decode)
-       (case state
-         :disconnected
-         (disconnected-step incoming-event)
+   (fn [{:keys [connected? failure]} incoming-event]
+     (let [state (case (some-> incoming-event event/type)
+                   :pavlov.web.server/connected
+                   {:connected? true :failure failure}
 
-         :connected
-         (connected-step encode send! !websocket incoming-event))))))
+                   :pavlov.web.server/disconnected
+                   {:connected? false :failure failure}
+
+                   :pavlov.web.server/send-event
+                   {:connected? connected?
+                    :failure (try-send! encode send! !websocket connected?
+                                        incoming-event)}
+
+                   ;; Initialization, or the failure event was selected.
+                   {:connected? (boolean connected?) :failure nil})]
+       [state (bridge-bid (:failure state))]))))
