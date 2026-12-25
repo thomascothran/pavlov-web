@@ -46,18 +46,55 @@
                {}
                context)))
 
+(def ^:private valueless-form-element-types
+  #{"button" "fieldset" "image" "object" "output" "reset" "submit"})
+
+#?(:cljs
+   (defn- form-controls-by-name
+     [form]
+     (->> (interop/collection-seq (.-elements form))
+          (filter #(and (seq (.-name %))
+                        (not (contains? valueless-form-element-types (.-type %)))))
+          (group-by #(.-name %)))))
+
+#?(:cljs
+   (defn- can-have-several-values?
+     [controls]
+     (or (some #(contains? #{"checkbox" "select-multiple"} (.-type %)) controls)
+         (< 1 (count (remove #(= "radio" (.-type %)) controls))))))
+
+#?(:cljs
+   (defn- submitted-values
+     "The values a browser would submit for `control-name`, in order."
+     [form-data control-name controls]
+     (if (some #(= "file" (.-type %)) controls)
+       ;; FormData has File objects here, which are not plain data.
+       (mapv #(.-value %) (remove #(.matches % ":disabled") controls))
+       (vec (interop/collection-seq (.getAll form-data control-name))))))
+
 (defn- serialize-form-values
-  [form excluded-control-type]
+  "Return a map of control name to value, for the controls a browser would
+  submit.
+
+  Whether a value is a vector depends on the form, not on what the user picked.
+  It is a vector, possibly empty, for every checkbox, for `<select multiple>`,
+  and for a name shared by several controls. Radio buttons share a name but have
+  one value, so theirs is a string, like that of any other control."
+  [form]
   #?(:cljs
-     (reduce (fn [acc element]
-               (let [name (.-name element)
-                     element-type (.-type element)]
-                 (if (and (seq name)
-                          (not= excluded-control-type element-type))
-                   (assoc acc name (.-value element))
-                   acc)))
-             {}
-             (interop/collection-seq (.-elements form)))
+     (let [FormData (.. form -ownerDocument -defaultView -FormData)
+           form-data (new FormData form)]
+       (reduce (fn [acc entry]
+                 (let [control-name (first entry)
+                       controls (second entry)
+                       values (submitted-values form-data control-name controls)]
+                   (cond
+                     (every? #(.matches % ":disabled") controls) acc
+                     (can-have-several-values? controls) (assoc acc control-name values)
+                     (seq values) (assoc acc control-name (first values))
+                     :else acc)))
+               {}
+               (form-controls-by-name form)))
      :clj
      (throw (ex-info "serialize-form-values is only available in cljs"
                      {:translator `serialize-form-values}))))
@@ -95,7 +132,7 @@
   [native-event context]
   #?(:cljs
      (let [form (.-target native-event)
-           values (serialize-form-values form "submit")
+           values (serialize-form-values form)
            submitter (submitter-identity native-event)]
        (assoc (raw-dom-context context)
               :type (raw-dom-type context)
@@ -109,7 +146,7 @@
   [native-event context]
   #?(:cljs
      (let [form (.-target native-event)
-           values (serialize-form-values form "reset")]
+           values (serialize-form-values form)]
        (assoc (raw-dom-context context)
               :type (raw-dom-type context)
               :dom/form {:values values}))

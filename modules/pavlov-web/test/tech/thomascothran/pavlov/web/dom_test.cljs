@@ -1055,6 +1055,85 @@
                                 "priority" "high"}}}
            (submit-translator native-event context)))))
 
+(defn- form-values
+  "The values `event-name` reports for a form with these controls."
+  ([controls-html]
+   (form-values "submit" controls-html))
+  ([event-name controls-html]
+   (let [window (.-window (JSDOM. (str "<form>" controls-html "</form>")))
+         form (.querySelector (.-document window) "form")
+         event (new (.-Event window) event-name)
+         translator (get dom/built-in-default-translators event-name)]
+     (.dispatchEvent form event)
+     (get-in (translator event {:dom/event-name event-name})
+             [:dom/form :values]))))
+
+(deftest form-values-put-every-checkbox-in-a-vector
+  (is (= {"consent" []}
+         (form-values "<input type='checkbox' name='consent' value='yes'>"))
+      "an unticked checkbox has no value")
+  (is (= {"consent" ["yes"]}
+         (form-values "<input type='checkbox' name='consent' value='yes' checked>"))
+      "a lone checkbox has the same shape as a group")
+  (is (= {"tag" ["a" "b"]}
+         (form-values (str "<input type='checkbox' name='tag' value='a' checked>"
+                           "<input type='checkbox' name='tag' value='b' checked>"
+                           "<input type='checkbox' name='tag' value='c'>")))))
+
+(deftest form-values-use-a-vector-when-a-name-can-have-several-values
+  (let [sizes (fn [selected]
+                (str "<select name='size' multiple>"
+                     "<option value='s'>S</option>"
+                     "<option value='m' " selected ">M</option>"
+                     "<option value='l' " selected ">L</option>"
+                     "</select>"))]
+    (is (= {"size" []} (form-values (sizes ""))))
+    (is (= {"size" ["m" "l"]} (form-values (sizes "selected")))))
+  (is (= {"phone" ["555-1" ""]}
+         (form-values (str "<input name='phone' value='555-1'>"
+                           "<input name='phone' value=''>")))))
+
+(deftest form-values-stay-plain-when-a-name-has-one-value
+  (is (= {"plan" "free"}
+         (form-values (str "<input type='radio' name='plan' value='free' checked>"
+                           "<input type='radio' name='plan' value='pro'>")))
+      "radio buttons share a name but only one can be picked")
+  (is (= {}
+         (form-values (str "<input type='radio' name='plan' value='free'>"
+                           "<input type='radio' name='plan' value='pro'>"))))
+  (is (= {"email" "a@b.c" "notes" "hi" "size" "m"}
+         (form-values (str "<input name='email' value='a@b.c'>"
+                           "<textarea name='notes'>hi</textarea>"
+                           "<select name='size'>"
+                           "<option value='s'>S</option>"
+                           "<option value='m' selected>M</option>"
+                           "</select>")))))
+
+(deftest form-values-leave-out-controls-a-browser-would-not-submit
+  (is (= {"email" "a@b.c"}
+         (form-values (str "<input name='email' value='a@b.c'>"
+                           "<input name='off' value='x' disabled>"
+                           "<input type='checkbox' name='off-box' value='x' checked disabled>"
+                           "<fieldset name='group' disabled><input name='inside' value='x'></fieldset>"
+                           "<button type='button' name='helper' value='x'>Help</button>"
+                           "<input type='button' name='helper-2' value='x'>"
+                           "<output name='total'>5</output>"
+                           "<input value='unnamed'>"))))
+  (is (= {"phone" ["555-2"]}
+         (form-values (str "<input name='phone' value='555-1' disabled>"
+                           "<input name='phone' value='555-2'>")))
+      "disabling one of several controls should not change the shape"))
+
+(deftest form-values-keep-file-inputs-as-strings
+  (is (= {"cv" ""}
+         (form-values "<input type='file' name='cv'>"))))
+
+(deftest reset-reports-form-values-in-the-same-shape
+  (is (= {"tag" ["a"]}
+         (form-values "reset"
+                      (str "<input type='checkbox' name='tag' value='a' checked>"
+                           "<button name='intent' value='save'>Save</button>")))))
+
 (deftest default-submit-translator-includes-submitter-identity-without-changing-form-values
   (let [document (-> (JSDOM. (str "<form id=\"task-form\">"
                                   "  <input name=\"task\" value=\"Buy milk\">"
