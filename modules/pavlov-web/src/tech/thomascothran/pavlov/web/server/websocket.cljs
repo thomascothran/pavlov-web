@@ -71,6 +71,7 @@
   (let [!socket (or !websocket (atom websocket))
         !last-closed-socket (atom nil)
         !generation (atom 0)
+        connecting-ready-state 0
         open-ready-state 1
         socket-open? (fn [socket]
                         (or (nil? (.-readyState socket))
@@ -78,7 +79,12 @@
         disconnect-current! (fn [socket]
                               (when (and socket (identical? socket @!socket))
                                 (reset! !socket nil)
-                                (submit-disconnected! submit-event!)))]
+                                (submit-disconnected! submit-event!)))
+        reject-send! (fn [socket]
+                       ;; A connecting socket is not lost, only not ready.
+                       (when-not (= connecting-ready-state (some-> socket .-readyState))
+                         (disconnect-current! socket))
+                       (throw (js/Error. "Cannot send websocket payload: socket is not open")))]
     {:connect! (fn []
                   (log "connect! url=" url
                        (when (some? protocols)
@@ -91,11 +97,13 @@
                                     (websocket-factory url)
                                     (catch :default _
                                      (websocket-factory url protocols))))]
+                      ;; Track the socket before it opens, so that an attempt
+                      ;; that never opens still reports disconnected.
+                      (reset! !socket socket)
                       (set! (.-onopen socket)
                             (fn [& _]
                               (log "onopen readyState=" (.-readyState socket))
                               (when (current-generation?)
-                                (reset! !socket socket)
                                 (submit-connected! submit-event!))))
                       (set! (.-onmessage socket)
                             (fn [event]
@@ -127,8 +135,7 @@
                        " payload=" (pr-str payload))
                   (let [socket @!socket]
                     (when-not (and socket (socket-open? socket))
-                      (disconnect-current! socket)
-                      (throw (js/Error. "Cannot send websocket payload: socket is not open")))
+                      (reject-send! socket))
                     (try
                       (.send socket payload)
                       (catch :default error
@@ -138,8 +145,7 @@
                   (log "send! explicit-socket readyState=" (.-readyState socket)
                        " payload=" (pr-str payload))
                   (when-not (and socket (socket-open? socket))
-                    (disconnect-current! socket)
-                    (throw (js/Error. "Cannot send websocket payload: socket is not open")))
+                    (reject-send! socket))
                   (try
                     (.send socket payload)
                     (catch :default error
