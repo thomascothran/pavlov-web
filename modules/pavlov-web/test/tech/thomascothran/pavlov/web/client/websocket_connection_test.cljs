@@ -2,7 +2,8 @@
   (:require [cljs.test :refer [deftest is]]
             [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.client.websocket-connection :as connection]
-            [tech.thomascothran.pavlov.web.server :as server]))
+            [tech.thomascothran.pavlov.web.server :as server]
+            [tech.thomascothran.pavlov.web.server.websocket :as websocket]))
 
 (deftest make-browser-websocket-connection-returns-lifecycle-controls-with-explicit-idempotent-start
   (let [!connect-calls (atom 0)
@@ -35,6 +36,46 @@
       ((:start! lifecycle)))
     (is (= 1 @!connect-calls)
         "start! should connect once and repeated start! calls should not duplicate the connection start")))
+
+(defn- check-payloads-pass-through-unchanged!
+  "Send and receive through the real transport, faking only the socket."
+  [codec-opts]
+  (let [!sent-payloads (atom [])
+        !submitted-events (atom [])
+        socket #js {:readyState 1
+                    :send (fn [payload]
+                            (swap! !sent-payloads conj payload))
+                    :close (fn [] nil)}
+        {:keys [bridge-bthread start! cleanup!]}
+        (connection/make-browser-websocket-connection!
+         (merge {:ws-path "/ws"
+                 :submit! (fn [event]
+                            (swap! !submitted-events conj event))
+                 :make-transport (fn [opts]
+                                   (websocket/make-browser-websocket-transport
+                                    (assoc opts :websocket-factory
+                                           (fn [& _args] socket))))}
+                codec-opts))]
+    (start!)
+    (.onopen socket)
+    (b/notify! bridge-bthread nil)
+    (b/notify! bridge-bthread {:type :pavlov.web.server/connected})
+    (b/notify! bridge-bthread {:type :pavlov.web.server/send-event
+                               :event "outbound"})
+    (is (= ["outbound"] @!sent-payloads))
+
+    (.onmessage socket #js {:data "inbound"})
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/event-received
+             :event "inbound"}]
+           @!submitted-events))
+    (cleanup!)))
+
+(deftest omitted-codec-uses-the-transport-defaults
+  (check-payloads-pass-through-unchanged! {}))
+
+(deftest nil-codec-uses-the-transport-defaults
+  (check-payloads-pass-through-unchanged! {:encode nil :decode nil}))
 
 (deftest cleanup-before-explicit-start-makes-later-start-terminal
   (let [!connect-calls (atom 0)

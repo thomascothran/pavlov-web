@@ -62,6 +62,21 @@
                         :value "after"})
     (is (= "after" (.-value input)))))
 
+(deftest make-dom-op-bthread-without-arguments-queries-the-global-document
+  (let [document (-> (JSDOM. "<input id=\"search\" value=\"before\">")
+                     (.-window)
+                     (.-document))
+        input (.querySelector document "#search")]
+    (set! js/global.document document)
+    (let [bthread (dom/make-dom-op-bthread)]
+      (b/notify! bthread nil)
+      (b/notify! bthread {:type :pavlov.web.dom/op
+                          :selector "#search"
+                          :kind :set
+                          :member "value"
+                          :value "after"})
+      (is (= "after" (.-value input))))))
+
 (deftest make-dom-op-bthread-calls-dom-method
   (let [document (-> (JSDOM. "<input id=\"search\">")
                      (.-window)
@@ -578,6 +593,46 @@
              :pavlov-form-id "task-form"
              :dom/form {:values {"task" "Buy milk"}}}]
            @!submitted-events))))
+
+(defn- default-prevented-by-event-name
+  "Dispatch click, submit, dragover and drop at an element that opts in to all
+  four, and return whether each had its default action prevented."
+  [prevent-default?]
+  (let [dom (JSDOM. (str "<div id=\"root\">"
+                         "  <form id=\"task-form\""
+                         "        pavlov-on-click=\":task-form/clicked\""
+                         "        pavlov-on-submit=\":task-form/submitted\""
+                         "        pavlov-on-dragover=\":task-form/dragged-over\""
+                         "        pavlov-on-drop=\":task-form/dropped\">"
+                         "  </form>"
+                         "</div>"))
+        window (.-window dom)
+        document (.-document window)
+        form (.querySelector document "#task-form")]
+    (set! js/global.document document)
+    (dom/attach-dom-events! {:root (.querySelector document "#root")
+                             :submit! (fn [_event] nil)
+                             :prevent-default? prevent-default?})
+    (into {}
+          (map (fn [event-name]
+                 (let [event (new (.-MouseEvent window)
+                                  event-name
+                                  #js {:bubbles true
+                                       :cancelable true})]
+                   (define-readonly! event "dataTransfer" (make-drag-data-transfer))
+                   (.dispatchEvent form event)
+                   [event-name (.-defaultPrevented event)])))
+          ["click" "submit" "dragover" "drop"])))
+
+(deftest attach-dom-events-merges-prevent-default-rules-with-the-defaults
+  (is (= {"click" true "submit" true "dragover" true "drop" true}
+         (default-prevented-by-event-name {"click" (constantly true)}))
+      "adding a rule should keep the default submit and drop handling"))
+
+(deftest attach-dom-events-prevent-default-rules-override-the-defaults
+  (is (= {"click" false "submit" false "dragover" true "drop" true}
+         (default-prevented-by-event-name {"submit" (constantly false)}))
+      "a default can still be turned off for one event"))
 
 (deftest attach-dom-events-default-dragover-prevents-default-for-opted-in-drop-targets
   (let [dom (JSDOM. (str "<div id=\"root\">"

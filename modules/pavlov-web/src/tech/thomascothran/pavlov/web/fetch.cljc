@@ -51,7 +51,7 @@
      [submit-event! event request-promise]
      (-> request-promise
          (.then (fn [response]
-                  (-> ((.-json response))
+                  (-> (.json response)
                       (.then (fn [body]
                                (submit-event!
                                 (resolved-response-event event response body)))))))

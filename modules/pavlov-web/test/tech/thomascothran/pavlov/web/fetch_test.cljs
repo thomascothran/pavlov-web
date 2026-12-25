@@ -20,13 +20,13 @@
   (reify proto/BProgram
     (submit-event! [_ event] (swap! !events conj event))))
 
-(defn fake-response
-  [{:keys [status ok headers body-json]}]
-  #js {:status status
-       :ok ok
-       :headers (js/Headers. (clj->js headers))
-       :json (fn []
-               (js/Promise.resolve (js/JSON.parse body-json)))})
+(defn json-response
+  "A platform Response, not a fake: its methods throw when called detached from
+  the response, as they do in a browser."
+  [status body-json]
+  (js/Response. body-json
+                #js {:status status
+                     :headers #js {"content-type" "application/json"}}))
 
 (defn flush-async! [f]
   (js/setTimeout f 0))
@@ -62,24 +62,36 @@
     (is (= [["/tasks" {:method "POST"}]] @!calls))
     (is (empty? @!events) "Pending state belongs to the bthread, not the handler")))
 
-(defn check-outcome! [fetch! expected done]
+(defn await-events!
+  "Call `f` once an event has arrived, or after a second without one. Reading a
+  real Response body can take more than one turn of the event loop."
+  [!events f]
+  (let [deadline (+ (js/Date.now) 1000)]
+    ((fn poll []
+       (if (or (seq @!events)
+               (< deadline (js/Date.now)))
+         (flush-async! f)
+         (js/setTimeout poll 1))))))
+
+(defn run-fetch! [fetch! on-events]
   (let [!events (atom [])
         subscriber (io/make-subscriber!
                     {:pavlov.web.fetch/request (fetch/make-fetch-handler fetch!)})]
     (subscriber request-event (recording-program !events))
-    (flush-async!
-     (fn []
-       (is (= [expected] @!events))
-       (done)))))
+    (await-events! !events #(on-events @!events))))
+
+(defn check-outcome! [fetch! expected done]
+  (run-fetch! fetch!
+              (fn [events]
+                (is (= [expected] events))
+                (done))))
 
 (deftest fetch-subscriber-submits-response-event-for-2xx
   (async done
          (check-outcome!
           (fn [_ _]
             (js/Promise.resolve
-             (fake-response {:status 201 :ok true
-                             :headers {"content-type" "application/json"}
-                             :body-json "{\"task/id\":123,\"task-name\":\"Take out trash\"}"})))
+             (json-response 201 "{\"task/id\":123,\"task-name\":\"Take out trash\"}")))
           {:type :task-form/submit-response :request/id "request-123"
            :status 201 :ok true :headers {"content-type" "application/json"}
            :body {:task/id 123 :task-name "Take out trash"}}
@@ -90,9 +102,7 @@
          (check-outcome!
           (fn [_ _]
             (js/Promise.resolve
-             (fake-response {:status 422 :ok false
-                             :headers {"content-type" "application/json"}
-                             :body-json "{\"errors\":{\"task-name\":[\"Too short\"]}}"})))
+             (json-response 422 "{\"errors\":{\"task-name\":[\"Too short\"]}}")))
           {:type :task-form/submit-response :request/id "request-123"
            :status 422 :ok false :headers {"content-type" "application/json"}
            :body {:errors {:task-name ["Too short"]}}}
@@ -116,13 +126,15 @@
 
 (deftest fetch-subscriber-submits-error-for-json-rejection
   (async done
-         (check-outcome!
+         (run-fetch!
           (fn [_ _]
-            (js/Promise.resolve
-             #js {:json (fn [] (js/Promise.reject (js/Error. "invalid JSON")))}))
-          {:type :task-form/submit-error :request/id "request-123"
-           :error {:message "invalid JSON"}}
-          done)))
+            (js/Promise.resolve (json-response 200 "not json")))
+          (fn [events]
+            (is (= [{:type :task-form/submit-error :request/id "request-123"}]
+                   (mapv #(dissoc % :error) events)))
+            ;; The wording belongs to the JavaScript engine.
+            (is (re-find #"JSON" (str (get-in (first events) [:error :message]))))
+            (done)))))
 
 (deftest fetch-handler-uses-supplied-completion-callback
   (async done

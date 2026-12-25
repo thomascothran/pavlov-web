@@ -24,7 +24,7 @@
    "drop" event-translators/default-drop-translator})
 
 (defn make-dom-op-bthread
-  ([] (make-dom-op-bthread #?(:cljs js/document.querySelectorAll
+  ([] (make-dom-op-bthread #?(:cljs #(.querySelectorAll js/document %)
                               :clj (constantly nil))))
   ([query-selector]
    (b/on-any #{:pavlov.web.dom/op
@@ -155,7 +155,12 @@
 
 (defn attach-dom-events!
   "Capture events from a `root-node` and submit! them
-  to a bprogram."
+  to a bprogram.
+
+  `:translators` and `:prevent-default?` are maps keyed by DOM event name. Each
+  is merged over its defaults, so an entry replaces only the rule for that
+  event. To allow the browser's default action for `submit`, `dragover`, or
+  `drop`, pass `(constantly false)` for it in `:prevent-default?`."
   [opts]
   (let [opts' (merge default-dom-opts opts)
         attr-prefix (get opts' :attr-prefix)
@@ -173,7 +178,9 @@
                            :clear-timeout! (get opts' :clear-timeout!)
                            :attr-prefix attr-prefix})
         translators (merge (get default-dom-opts :translators)
-                           (get opts' :translators))]
+                           (get opts' :translators))
+        prevent-default-rules (merge (get default-dom-opts :prevent-default?)
+                                     (get opts' :prevent-default?))]
     #?(:cljs
        (doseq [event-name (get opts' :events)]
          (.addEventListener
@@ -183,7 +190,7 @@
             (when-let [context (resolve native-event)]
               (when-let [translator (get translators event-name)]
                 (let [dom-event-type (get context :dom/event-name)
-                      prevent-default? (get-in opts' [:prevent-default? dom-event-type])]
+                      prevent-default? (get prevent-default-rules dom-event-type)]
                   (when (and prevent-default?
                              (prevent-default? native-event))
                     (.preventDefault native-event))
