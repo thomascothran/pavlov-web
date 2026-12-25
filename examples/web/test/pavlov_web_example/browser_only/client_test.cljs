@@ -1,6 +1,7 @@
 (ns pavlov-web-example.browser-only.client-test
   (:require [cljs.test :refer [async deftest is]]
             [pavlov-web-example.browser-only.client :as client]
+            [pavlov-web-example.client.runtime :as runtime]
             [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.web.dom.interop :as interop]
             ["jsdom" :refer [JSDOM]]))
@@ -218,9 +219,9 @@
                             (fn []
                               (is (some #(= :browser-only/initialize-clicked (:type %))
                                         @!events))
-                              (is (some #(= {:type :pavlov.web.server/send-event
-                                             :event {:type :browser-only/initialize-clicked}}
-                                            (select-keys % [:type :event]))
+                              (is (some #(and (= :pavlov.web.server/send-event (:type %))
+                                              (= :browser-only/initialize-clicked
+                                                 (get-in % [:event :type])))
                                         @!events))
                               (bp/stop! program)
                               (done))))))))
@@ -263,8 +264,9 @@
                                     (onopen))
                                   (after-ticks 6
                                                (fn []
-                                                 (is (= [(pr-str {:type :browser-only/initialize-clicked})]
-                                                        @!sent-payloads)
+                                                 (is (= [:browser-only/initialize-clicked]
+                                                        (mapv (comp :type runtime/decode-event)
+                                                              @!sent-payloads))
                                                      "eligible initialize send should flush after websocket onopen")
                                                  (restore-websocket!)
                                                  (done)))))

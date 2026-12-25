@@ -20,9 +20,6 @@
                                                   :game-of-life/start-clicked
                                                   :game-of-life/pause-clicked
                                                   :game-of-life/reset-clicked}
-                              :forwarded-event->server-event
-                              (fn [event]
-                                (select-keys event [:type :pavlov-row :pavlov-col]))
                               :page-bthreads {}}))}
            opts))))
 

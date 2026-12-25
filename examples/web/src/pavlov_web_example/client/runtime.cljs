@@ -43,13 +43,14 @@
 
   The runtime owns app/page composition and example forwarded-event policy. The
   websocket connection manager supplies `:bridge-bthread`; when omitted, no bridge
-  bthread is installed here."
-  [{:keys [query-selector bridge-bthread page-bthreads forwarded-events forwarded-event->server-event]
-    :or {forwarded-event->server-event (fn [event]
-                                         {:type (:type event)})}}]
-  (let [forwarded-event->server-event (or forwarded-event->server-event
-                                          (fn [event]
-                                            {:type (:type event)}))]
+  bthread is installed here.
+
+  `:forwarded-events` names the events sent to the server. They are sent whole,
+  because the server must choose and check the fields it uses anyway. Supply
+  `:forwarded-event->server-event` to leave out data that should not leave the
+  browser, such as captured inputs the server does not need."
+  [{:keys [query-selector bridge-bthread page-bthreads forwarded-events forwarded-event->server-event]}]
+  (let [forwarded-event->server-event (or forwarded-event->server-event identity)]
     (bp/make-program!
      (into (cond-> {:dom-op (dom/make-dom-op-bthread query-selector)
                     :dom-event-redirect

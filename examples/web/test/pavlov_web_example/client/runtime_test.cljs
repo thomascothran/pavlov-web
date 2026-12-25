@@ -114,6 +114,30 @@
                @!calls)
             "runtime should create the program, then start the manager, and cleanup through the manager")))))
 
+(deftest make-bridged-program-forwards-whole-events-by-default
+  (async done
+         (with-runtime-dom
+           (fn [_document _window]
+             (let [!events (atom [])
+                   event {:type :runtime-test/send
+                          :pavlov-item-id "42"}
+                   program (runtime/make-bridged-program!
+                            {:query-selector (fn [_selector]
+                                               #js [])
+                             :forwarded-events #{:runtime-test/send}})]
+               (bp/subscribe! program
+                              ::capture
+                              (fn [selected-event _]
+                                (swap! !events conj selected-event)))
+               (bp/submit-event! program event)
+               (after-ticks 8
+                            (fn []
+                              (is (= [event {:type :pavlov.web.server/send-event
+                                             :event event}]
+                                     @!events))
+                              (bp/stop! program)
+                              (done))))))))
+
 (deftest make-bridged-program-composes-dom-page-bthreads-and-forwards-configured-events
   (async done
          (with-runtime-dom

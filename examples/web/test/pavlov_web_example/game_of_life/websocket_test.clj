@@ -3,7 +3,8 @@
              [clojure.test :refer [deftest is testing]]
              [pavlov-web-example.game-of-life.config :as config]
              [pavlov-web-example.game-of-life.websocket :as websocket]
-             [ring.websocket]))
+             [ring.websocket]
+             [tech.thomascothran.pavlov.bprogram :as bp]))
 
 (def target-row "1")
 (def target-col "2")
@@ -18,9 +19,6 @@
 
 (def pause-payload
   (pr-str {:type :game-of-life/pause-clicked}))
-
-(def tick-payload
-  (pr-str {:type :game-of-life/tick}))
 
 (def blinker-seed
   [["1" "0"]
@@ -120,12 +118,86 @@
   {::websocket/runtime-id (random-uuid)
    ::websocket/start-clock? false})
 
+(defn- tick!
+  "Advance the clock on the server. Clients may not send ticks."
+  [request]
+  (bp/submit-event! (:program (#'websocket/request->runtime request))
+                    {:type :game-of-life/tick}))
+
 (defn- connect-listener
   [handler-fn request websocket]
   (let [response (handler-fn request)
          listener (:ring.websocket/listener response)]
      ((:on-open listener) websocket)
      listener))
+
+(deftest client-event->event-builds-only-the-events-a-client-may-cause
+  (let [cell-clicked {:type :game-of-life/cell-clicked
+                      :pavlov-row "3"
+                      :pavlov-col "7"}]
+    (testing "allowed events keep only the fields the server uses"
+      (is (= cell-clicked
+             (websocket/client-event->event
+              (assoc cell-clicked
+                     :terminal true
+                     :client-id "someone-else"
+                     :dom/event-name "click"))))
+      (doseq [type [:game-of-life/start-clicked
+                    :game-of-life/pause-clicked
+                    :game-of-life/reset-clicked]]
+        (is (= {:type type}
+               (websocket/client-event->event {:type type :terminal true})))))
+    (testing "Squint clients send event types as strings"
+      (is (= cell-clicked
+             (websocket/client-event->event
+              (assoc cell-clicked :type "game-of-life/cell-clicked")))))
+    (testing "coordinates must be on the board"
+      (doseq [bad [{:pavlov-row "banana"}
+                   {:pavlov-row nil}
+                   {:pavlov-row 3}
+                   {:pavlov-row "-1"}
+                   {:pavlov-row (str config/board-height)}
+                   {:pavlov-col (str config/board-width)}]]
+        (is (nil? (websocket/client-event->event (merge cell-clicked bad)))
+            (pr-str bad))))
+    (testing "everything else is dropped"
+      (doseq [other [{:type :x :terminal true}
+                     {:type :game-of-life/tick}
+                     {:type :game-of-life/broadcast :event {:type :x}}
+                     {:type 5}
+                     {}
+                     nil
+                     "text"
+                     '(1 2 3)]]
+        (is (nil? (websocket/client-event->event other))
+            (pr-str other))))))
+
+(deftest handler-ignores-events-clients-may-not-send
+  (let [request (test-request)
+        websocket-a {:websocket/id "client-a"}
+        websocket-b {:websocket/id "client-b"}
+        !sent-payloads (atom [])]
+    (with-redefs [ring.websocket/send (fn [websocket payload]
+                                        (swap! !sent-payloads conj [websocket payload]))]
+      (let [listener-a (connect-listener websocket/handler request websocket-a)
+            _listener-b (connect-listener websocket/handler request websocket-b)
+            client-b-events #(sent-events-for @!sent-payloads websocket-b)]
+        (is (wait-for #(some board-snapshot-event? (client-b-events))))
+        (doseq [hostile [{:type :game-of-life/broadcast
+                          :event {:type :pavlov.web.dom/op
+                                  :selector "body"
+                                  :kind :set
+                                  :member "innerHTML"
+                                  :value "hostile"}}
+                         {:type :x :terminal true}]]
+          ((:on-message listener-a) websocket-a (pr-str hostile)))
+        (click-cell! listener-a websocket-a [target-row target-col])
+        (is (wait-for #(= (expected-board-state #{[target-row target-col]})
+                          (board-state-from-events (client-b-events))))
+            "the shared program should still be running")
+        (is (not-any? #(= "hostile" (:value %))
+                      (mapcat dom-ops (client-b-events)))
+            "one client should not be able to send DOM ops to another")))))
 
 (deftest handler-broadcasts-one-client-cell-toggle-to-all-connected-clients
   (let [handler-fn websocket/handler
@@ -402,7 +474,7 @@
             "seeding the board should eventually establish the blinker seed")
         (let [sends-before-start (count @!sent-payloads)]
           ((:on-message listener-a) websocket-a start-payload)
-          ((:on-message listener-a) websocket-a tick-payload)
+          (tick! request)
           (is (wait-for #(let [new-sends (drop sends-before-start @!sent-payloads)]
                            (and (= expected-board
                                    (board-state-from-events
@@ -442,7 +514,7 @@
                           (board-state-from-events (sent-events-for @!sent-payloads websocket-a))))
             "seeding the board should eventually establish the blinker seed")
         ((:on-message listener-a) websocket-a start-payload)
-        ((:on-message listener-a) websocket-a tick-payload)
+        (tick! request)
         (is (wait-for #(= expected-board
                           (board-state-from-events
                            (sent-events-for @!sent-payloads websocket-a))))
@@ -452,7 +524,7 @@
           (is (wait-for #(> (count @!sent-payloads) sends-before-pause))
               "pausing should eventually emit a status update")
           (let [sends-before-post-pause-tick (count @!sent-payloads)]
-            ((:on-message listener-a) websocket-a tick-payload)
+            (tick! request)
             (Thread/sleep 50)
             (let [pause-events (vec (sent-events-for (subvec (vec @!sent-payloads)
                                                              sends-before-pause
@@ -490,7 +562,7 @@
                           (board-state-from-events (sent-events-for @!sent-payloads websocket-a))))
             "seeding the board should eventually establish the blinker seed")
         ((:on-message listener-a) websocket-a start-payload)
-        ((:on-message listener-a) websocket-a tick-payload)
+        (tick! request)
         (is (wait-for #(= expected-board
                           (board-state-from-events (sent-events-for @!sent-payloads websocket-a))))
             "the evolved board should be established before the late joiner connects")
