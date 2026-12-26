@@ -87,7 +87,7 @@ Steps without a decision here have only the suggestions in the assessment.
 - [x] **Step 3:** finish the DOM event API: removable listeners (15) and custom
       events (16). `attach-dom-events!` returns a function that detaches, and
       `make-dom-event-redirect-bthread` takes the names to redirect.
-- [ ] **Step 4:** fix the example's duplicate runtimes (19).
+- [x] **Step 4:** fix the example's duplicate runtimes (19).
 - [ ] **Step 5:** work through the smaller issues (20).
 - [ ] **Step 6:** design the larger features: a server runtime for many clients,
       connection security, and recovery after a reconnect. Discuss each before

@@ -45,7 +45,7 @@
 <p class="meta">Reviewed 23 December 2026 at commit <code>69b062b</code>. Updated 25 December 2026 at <code>7710c40</code>, after findings 1 to 12 were fixed. Order of work revised 26 December 2026, after those fixes were squash merged into <code>master</code> as <code>8ba608e</code>. Covers the library in <code>modules/pavlov-web</code>, the example app, the tests, and the build and release setup.</p>
 
 <h2 id="verdict">Verdict</h2>
-<p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. So are findings 13 to 18. The findings still open are below; none of them is critical or high.</p>
+<p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. So are findings 13 to 19. The findings still open are below; none of them is critical or high.</p>
 <p><strong>CI now runs the example app in Chrome</strong>, on the optimized ClojureScript build and the Squint build. Most of the fixed bugs had passed every existing test, because the fakes behaved differently from a browser. Against the original library and game server, 9 of the 15 browser tests fail.</p>
 <p><strong>It still needs work before real use:</strong> the open findings below, documentation, and the release process.</p>
 
@@ -55,7 +55,7 @@
   <li><strong>Done. Fix what loses data or misreports it:</strong> reordering that deletes children (<a href="#f13">13</a>), responses without a status (<a href="#f14">14</a>), and input that arrives after its submit (<a href="#f17">17</a>).</li>
   <li><strong>Done. Detect dead connections</strong> (<a href="#f18">18</a>).</li>
   <li><strong>Done. Finish the DOM event API:</strong> removable listeners (<a href="#f15">15</a>) and custom events (<a href="#f16">16</a>).</li>
-  <li><strong>Fix the example's duplicate runtimes</strong> (<a href="#f19">19</a>).</li>
+  <li><strong>Done. Fix the example's duplicate runtimes</strong> (<a href="#f19">19</a>).</li>
   <li><strong>Work through the smaller issues</strong> (<a href="#f20">20</a>).</li>
   <li><strong>Design the larger features:</strong> a server runtime for many clients, connection security, and recovery after reconnect. See <a href="#gaps">what is missing</a>.</li>
   <li><strong>Before a release:</strong> document the library, and make <code>deploy</code> run every test suite from a clean <code>master</code>.</li>
@@ -85,6 +85,7 @@
 <tr id="f18"><td>18</td><td>Dead connections went unnoticed</td><td class="sev medium">Medium</td><td>The server answers heartbeats, including those from Squint clients. The browser reconnects if nothing arrives between two heartbeats. Heartbeats are still off by default.</td><td><code>bed01cd</code></td></tr>
 <tr id="f15"><td>15</td><td>DOM listeners could not be removed</td><td class="sev medium">Medium</td><td><code>attach-dom-events!</code> returns a function that removes the listeners and drops waiting events.</td><td><code>05e3299</code></td></tr>
 <tr id="f16"><td>16</td><td>Custom DOM events were never redirected</td><td class="sev medium">Medium</td><td><code>make-dom-event-redirect-bthread</code> takes the event names to redirect.</td><td><code>4633190</code></td></tr>
+<tr id="f19"><td>19</td><td>Concurrent first visitors started duplicate runtimes (example)</td><td class="sev medium">Medium</td><td>Simultaneous first visitors share one program and one clock.</td><td><code>2ca7395</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -102,15 +103,10 @@
 <table>
 <thead><tr><th>#</th><th>Finding</th><th>Severity</th><th>Evidence</th></tr></thead>
 <tbody>
-<tr><td>19</td><td><a href="#f19">Concurrent first visitors start duplicate runtimes (example)</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
 <tr><td>20</td><td><a href="#f20">Smaller issues</a></td><td class="sev low">Low</td><td>Mixed</td></tr>
 </tbody>
 </table>
 </div>
-
-<h3 id="f19">19. Concurrent first visitors start duplicate runtimes (example)</h3>
-<p class="where"><code>examples/web/.../game_of_life/websocket.clj:140-148</code></p>
-<p><code>ensure-runtime!</code> creates a program and a clock thread inside <code>swap!</code>, which can run its function several times. Sixteen simultaneous first requests started 16 clock threads in every one of five rounds. Only one runtime is kept; the rest tick forever. Store a <code>delay</code> in the atom instead.</p>
 
 <h3 id="f20">20. Smaller issues</h3>
 <ul>
