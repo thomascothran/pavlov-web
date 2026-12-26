@@ -131,6 +131,19 @@
      ((:on-open listener) websocket)
      listener))
 
+(deftest simultaneous-first-visitors-share-one-runtime
+  (let [!clocks (atom 0)
+        request {::websocket/runtime-id (random-uuid)}
+        gate (promise)]
+    (with-redefs [websocket/start-clock! (fn [_program]
+                                           (swap! !clocks inc))]
+      (let [visitors (doall (repeatedly 16 #(future
+                                              @gate
+                                              (#'websocket/request->runtime request))))]
+        (deliver gate :open)
+        (is (= 1 (count (set (map (comp :program deref) visitors)))))
+        (is (= 1 @!clocks))))))
+
 (deftest client-event->event-builds-only-the-events-a-client-may-cause
   (let [cell-clicked {:type :game-of-life/cell-clicked
                       :pavlov-row "3"

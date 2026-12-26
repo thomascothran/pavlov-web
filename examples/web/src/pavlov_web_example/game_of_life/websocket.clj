@@ -138,14 +138,16 @@
            :program program)))
 
 (defn- ensure-runtime!
+  "Return the shared runtime, starting it for the first visitor.
+
+  `swap!` can call its function several times, so it only stores a delay. The one
+  that stays in the atom starts the program and the clock, once."
   [runtime-opts]
-  (let [k (runtime-key runtime-opts)]
-    (or (get @!shared-runtimes k)
-        (get (swap! !shared-runtimes
-                    #(if (contains? % k)
-                       %
-                       (assoc % k (make-runtime runtime-opts))))
-             k))))
+  (let [k (runtime-key runtime-opts)
+        new-runtime (delay (make-runtime runtime-opts))
+        runtimes (swap! !shared-runtimes
+                        #(if (contains? % k) % (assoc % k new-runtime)))]
+    @(get runtimes k)))
 
 (defn- wrap-listener
   [listener !client-id !bridge]
