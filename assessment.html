@@ -45,7 +45,7 @@
 <p class="meta">Reviewed 23 December 2026 at commit <code>69b062b</code>. Updated 25 December 2026 at <code>7710c40</code>, after findings 1 to 12 were fixed. Order of work revised 26 December 2026, after those fixes were squash merged into <code>master</code> as <code>8ba608e</code>. Covers the library in <code>modules/pavlov-web</code>, the example app, the tests, and the build and release setup.</p>
 
 <h2 id="verdict">Verdict</h2>
-<p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. So are findings 13, 14 and 17. The findings still open are below; none of them is critical or high.</p>
+<p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. So are findings 13, 14, 17 and 18. The findings still open are below; none of them is critical or high.</p>
 <p><strong>CI now runs the example app in Chrome</strong>, on the optimized ClojureScript build and the Squint build. Most of the fixed bugs had passed every existing test, because the fakes behaved differently from a browser. Against the original library and game server, 9 of the 15 browser tests fail.</p>
 <p><strong>It still needs work before real use:</strong> the open findings below, documentation, and the release process.</p>
 
@@ -53,7 +53,7 @@
 <p>The library is pre-alpha and has no users, so APIs can change freely, without migration notes or compatibility code.</p>
 <ol>
   <li><strong>Done. Fix what loses data or misreports it:</strong> reordering that deletes children (<a href="#f13">13</a>), responses without a status (<a href="#f14">14</a>), and input that arrives after its submit (<a href="#f17">17</a>).</li>
-  <li><strong>Detect dead connections</strong> (<a href="#f18">18</a>).</li>
+  <li><strong>Done. Detect dead connections</strong> (<a href="#f18">18</a>).</li>
   <li><strong>Finish the DOM event API:</strong> removable listeners (<a href="#f15">15</a>) and custom events (<a href="#f16">16</a>).</li>
   <li><strong>Fix the example's duplicate runtimes</strong> (<a href="#f19">19</a>).</li>
   <li><strong>Work through the smaller issues</strong> (<a href="#f20">20</a>).</li>
@@ -82,6 +82,7 @@
 <tr id="f13"><td>13</td><td>Reordering children deleted the ones not listed</td><td class="sev medium">Medium</td><td>Only the listed children swap places. Everything else stays where it is.</td><td><code>5055e2b</code></td></tr>
 <tr id="f14"><td>14</td><td>Non-JSON responses lost their status</td><td class="sev medium">Medium</td><td>Every HTTP reply is a response event with its status. Errors have a <code>:name</code>, so that a cancelled request can be recognised.</td><td><code>58839a9</code></td></tr>
 <tr id="f17"><td>17</td><td>Debounced input arrived after the submit it preceded</td><td class="sev medium">Medium</td><td>Input waiting in a form is sent just before its submit. Throttled <code>input</code> and <code>change</code> events also send the last value.</td><td><code>fba528e</code></td></tr>
+<tr id="f18"><td>18</td><td>Dead connections went unnoticed</td><td class="sev medium">Medium</td><td>The server answers heartbeats, including those from Squint clients. The browser reconnects if nothing arrives between two heartbeats. Heartbeats are still off by default.</td><td><code>bed01cd</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -101,7 +102,6 @@
 <tbody>
 <tr><td>15</td><td><a href="#f15">DOM listeners cannot be removed</a></td><td class="sev medium">Medium</td><td>Read</td></tr>
 <tr><td>16</td><td><a href="#f16">Custom DOM events are never redirected</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
-<tr><td>18</td><td><a href="#f18">Dead connections go unnoticed</a></td><td class="sev medium">Medium</td><td>Read</td></tr>
 <tr><td>19</td><td><a href="#f19">Concurrent first visitors start duplicate runtimes (example)</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
 <tr><td>20</td><td><a href="#f20">Smaller issues</a></td><td class="sev low">Low</td><td>Mixed</td></tr>
 </tbody>
@@ -115,10 +115,6 @@
 <h3 id="f16">16. Custom DOM events are never redirected</h3>
 <p class="where"><code>web/dom.cljc:69-75</code></p>
 <p>You can add <code>pointerdown</code> through <code>:events</code> and <code>:translators</code>, and the raw event is submitted. But the redirect bthread knows only the built-in list, so <code>pavlov-on-pointerdown</code> does nothing. Let it accept the same event set.</p>
-
-<h3 id="f18">18. Dead connections go unnoticed</h3>
-<p class="where"><code>web/client/websocket_connection.cljs:32-58</code>, <code>web/server/ring_websocket.clj:38-42</code></p>
-<p>The heartbeat goes one way and is off by default. The server discards it without replying, so a client behind a dropped network keeps showing "connected" until the operating system gives up. Have the server reply, and treat a missed reply as a disconnect.</p>
 
 <h3 id="f19">19. Concurrent first visitors start duplicate runtimes (example)</h3>
 <p class="where"><code>examples/web/.../game_of_life/websocket.clj:140-148</code></p>
