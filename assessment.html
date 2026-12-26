@@ -42,7 +42,7 @@
 <main>
 
 <h1>pavlov-web assessment</h1>
-<p class="meta">Reviewed 23 December 2026 at commit <code>69b062b</code>. Updated 25 December 2026 at <code>7710c40</code>, after findings 1 to 12 were fixed. Covers the library in <code>modules/pavlov-web</code>, the example app, the tests, and the build and release setup.</p>
+<p class="meta">Reviewed 23 December 2026 at commit <code>69b062b</code>. Updated 25 December 2026 at <code>7710c40</code>, after findings 1 to 12 were fixed. Order of work revised 26 December 2026, after those fixes were squash merged into <code>master</code> as <code>8ba608e</code>. Covers the library in <code>modules/pavlov-web</code>, the example app, the tests, and the build and release setup.</p>
 
 <h2 id="verdict">Verdict</h2>
 <p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. Findings 13 to 20 are still open; none of them is critical or high.</p>
@@ -50,12 +50,15 @@
 <p><strong>It still needs work before real use:</strong> the open findings below, documentation, and the release process.</p>
 
 <h2 id="order">Suggested order of work</h2>
+<p>The library is pre-alpha and has no users, so APIs can change freely, without migration notes or compatibility code.</p>
 <ol>
-  <li><strong>Fix what loses data or misreports it:</strong> <a href="#f13">13</a>, <a href="#f14">14</a>, <a href="#f17">17</a>.</li>
-  <li><strong>Detect dead connections:</strong> <a href="#f18">18</a>.</li>
-  <li><strong>Finish the DOM event API:</strong> <a href="#f15">15</a>, <a href="#f16">16</a>.</li>
-  <li><strong>Fix the example's duplicate runtimes:</strong> <a href="#f19">19</a>. Then the smaller issues in <a href="#f20">20</a>.</li>
-  <li><strong>Document the library and tighten the release process</strong>, as listed under <a href="#gaps">what is missing</a>.</li>
+  <li><strong>Fix what loses data or misreports it:</strong> reordering that deletes children (<a href="#f13">13</a>), responses without a status (<a href="#f14">14</a>), and input that arrives after its submit (<a href="#f17">17</a>).</li>
+  <li><strong>Detect dead connections</strong> (<a href="#f18">18</a>).</li>
+  <li><strong>Finish the DOM event API:</strong> removable listeners (<a href="#f15">15</a>) and custom events (<a href="#f16">16</a>).</li>
+  <li><strong>Fix the example's duplicate runtimes</strong> (<a href="#f19">19</a>).</li>
+  <li><strong>Work through the smaller issues</strong> (<a href="#f20">20</a>).</li>
+  <li><strong>Design the larger features:</strong> a server runtime for many clients, connection security, and recovery after reconnect. See <a href="#gaps">what is missing</a>.</li>
+  <li><strong>Before a release:</strong> document the library, and make <code>deploy</code> run every test suite from a clean <code>master</code>.</li>
 </ol>
 
 <h2 id="done">Done</h2>
@@ -188,7 +191,7 @@
 <h3>Release process</h3>
 <ul>
   <li><strong>Releases skip most tests.</strong> <code>deploy</code> runs only the JVM suite, although most of the library is browser code. It also does not check for a clean tree or the <code>master</code> branch.</li>
-  <li><strong>The published combination is not tested in CI.</strong> CI uses the latest Pavlov core, while the jar depends on 5.3.326. The JVM suite does pass against 5.3.326 today; I did not run the ClojureScript suite against it. CI can also break because of an unrelated core commit.</li>
+  <li><strong>The published combination is not tested in CI.</strong> CI uses the latest Pavlov core, while the jar depends on 5.3.326. The JVM and ClojureScript suites both passed against 5.3.326 on 26 December 2026; the Squint and browser suites were not run against it. CI can also break because of an unrelated core commit.</li>
   <li><strong>Version numbers can collide.</strong> The version is the commit count, so two branches of equal length get the same number. The POM names a <code>v5.4.N</code> tag, but nothing creates it.</li>
 </ul>
 
