@@ -16,6 +16,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [_event] nil)
                     :make-transport (fn [_opts]
                                       fake-transport)})]
@@ -49,6 +50,7 @@
         {:keys [bridge-bthread start! cleanup!]}
         (connection/make-browser-websocket-connection!
          (merge {:ws-path "/ws"
+                 :random (constantly 1)
                  :submit! (fn [event]
                             (swap! !submitted-events conj event))
                  :make-transport (fn [opts]
@@ -88,6 +90,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [_event] nil)
                     :make-transport (fn [_opts]
                                       fake-transport)})]
@@ -117,6 +120,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -176,6 +180,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -233,6 +238,7 @@
                         :decode identity}
         _lifecycle (connection/make-browser-websocket-connection!
                     {:ws-path "/ws"
+                     :random (constantly 1)
                      :submit! (fn [event]
                                 (swap! !submitted-events conj event))
                      :make-transport (fn [opts]
@@ -286,6 +292,7 @@
                         :decode identity}
         _lifecycle (connection/make-browser-websocket-connection!
                     {:ws-path "/ws"
+                     :random (constantly 1)
                      :submit! (fn [event]
                                 (swap! !submitted-events conj event))
                      :make-transport (fn [opts]
@@ -360,6 +367,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -419,6 +427,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -488,6 +497,7 @@
                         :decode identity}
         _lifecycle (connection/make-browser-websocket-connection!
                     {:ws-path "/ws"
+                     :random (constantly 1)
                      :submit! (fn [event]
                                 (swap! !submitted-events conj event))
                      :make-transport (fn [opts]
@@ -538,6 +548,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -598,6 +609,7 @@
                         :decode identity}
         _lifecycle (connection/make-browser-websocket-connection!
                     {:ws-path "/ws"
+                     :random (constantly 1)
                      :submit! (fn [_event] nil)
                      :make-transport (fn [_opts]
                                        fake-transport)
@@ -646,6 +658,7 @@
             :!submitted-events !submitted-events}
            (connection/make-browser-websocket-connection!
             (merge {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [transport-opts]
@@ -758,6 +771,31 @@
     (end-interval!)
     (is (= :pavlov.web.server/disconnected (:type (last @!submitted-events)))
         "one message counts for one interval only")))
+
+(defn- first-reconnect-delay-ms
+  [random]
+  (let [{:keys [start! !sockets !timeouts]}
+        (make-connection-with-fake-sockets! {:random random
+                                             :reconnect-delays-ms [1000]})]
+    (start!)
+    (lose-socket! (first @!sockets))
+    (:delay-ms (first @!timeouts))))
+
+(deftest reconnect-delays-vary-between-half-and-all-of-the-configured-delay
+  (is (= 500 (first-reconnect-delay-ms (constantly 0))))
+  (is (= 750 (first-reconnect-delay-ms (constantly 0.5)))))
+
+(deftest reconnect-delays-are-random-by-default
+  (is (< 1 (count (set (repeatedly 20 #(first-reconnect-delay-ms nil)))))))
+
+(deftest a-full-url-replaces-the-address-of-the-page
+  (let [!url (atom nil)
+        make-transport (fn [opts]
+                         (reset! !url (:url opts))
+                         {:connect! (fn []) :send! (fn [_]) :close! (fn [])})]
+    (connection/make-browser-websocket-connection!
+     {:url "wss://api.example.test/ws" :make-transport make-transport})
+    (is (= "wss://api.example.test/ws" @!url))))
 
 (defn- make-page-connection! []
   (let [!hide (atom nil)

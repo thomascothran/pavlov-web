@@ -70,9 +70,12 @@
                           heartbeat-interval-ms))))}))
 
 (defn- reconnect-delay-ms
-  [reconnect-delays-ms attempt]
-  (or (nth reconnect-delays-ms attempt nil)
-      (last reconnect-delays-ms)))
+  "Between half and all of the configured delay, so that the clients of a server
+  that restarts do not all come back at the same moment."
+  [reconnect-delays-ms random attempt]
+  (let [delay-ms (or (nth reconnect-delays-ms attempt nil)
+                     (last reconnect-delays-ms))]
+    (js/Math.round (* delay-ms (+ 0.5 (* 0.5 (random)))))))
 
 (defn- make-reconnect-manager!
   "Creates reconnect controls for transport lifecycle events.
@@ -81,7 +84,7 @@
   transport or bridge. Duplicate timers are prevented, attempts are reset after a
   successful connection, and no reconnect work happens unless `active?` returns
   true."
-  [{:keys [reconnect-delays-ms set-timeout! clear-timeout!]}
+  [{:keys [reconnect-delays-ms random set-timeout! clear-timeout!]}
    !transport
    active?]
   (let [!timer-id (atom nil)
@@ -95,7 +98,7 @@
                       (when (and (active?)
                                  (nil? @!timer-id))
                         (let [attempt @!attempt
-                              delay-ms (reconnect-delay-ms reconnect-delays-ms attempt)]
+                              delay-ms (reconnect-delay-ms reconnect-delays-ms random attempt)]
                           (swap! !attempt inc)
                           (reset! !timer-id
                                   (set-timeout!
@@ -131,9 +134,12 @@
   shared bridge remains transport-agnostic and the websocket transport remains
   focused on socket mechanics.
 
-  Required config:
+  Required config, one of:
   - `:ws-path` is the websocket path, resolved against `js/window.location` when
     available.
+  - `:url` is a full websocket URL, such as `wss://api.example.com/ws`, for a
+    server on another host. That server must accept connections from this page's
+    origin.
 
   Optional seams:
   - `:submit!` receives transport lifecycle/domain events before manager policy
@@ -141,7 +147,9 @@
   - `:make-transport`, `:encode`, and `:decode` configure the underlying browser
     websocket transport. An omitted or nil codec leaves the transport's own
     default in place, which passes payloads through unchanged.
-  - `:reconnect-delays-ms` configures the waits between attempts to reconnect.
+  - `:reconnect-delays-ms` configures the waits between attempts to reconnect. Each
+    wait is a random time between half and all of the configured one. `:random`
+    returns a number from 0 to 1, and defaults to `js/Math.random`.
   - `:heartbeat-interval-ms` turns on detection of dead connections; it is off by
     default. The browser sends a heartbeat each interval. If nothing arrives from
     the server before the next one is due, it disconnects and reconnects. The
@@ -170,7 +178,7 @@
     (start!)
     cleanup!)
   ```"
-  [{:keys [ws-path submit! make-transport encode decode reconnect-delays-ms heartbeat-interval-ms set-timeout! clear-timeout! set-interval! clear-interval! add-pagehide-listener! add-pageshow-listener!]
+  [{:keys [ws-path url random submit! make-transport encode decode reconnect-delays-ms heartbeat-interval-ms set-timeout! clear-timeout! set-interval! clear-interval! add-pagehide-listener! add-pageshow-listener!]
     :or {submit! (fn [_] nil)
          make-transport make-default-browser-transport
          reconnect-delays-ms [250 1000 5000 10000]
@@ -190,6 +198,7 @@
                                             :clear-interval! clear-interval!}
                                            !transport)
         reconnect (make-reconnect-manager! {:reconnect-delays-ms reconnect-delays-ms
+                                            :random (or random #(js/Math.random))
                                             :set-timeout! set-timeout!
                                             :clear-timeout! clear-timeout!}
                                            !transport
@@ -217,7 +226,7 @@
                       ((:connect! transport)))))
         managed-submit! (fn [event]
                           (submit-with-lifecycle! submit! heartbeat reconnect event))
-        transport (make-transport (cond-> {:url (websocket-url ws-path)
+        transport (make-transport (cond-> {:url (or url (websocket-url ws-path))
                                            :ws-path ws-path
                                            :submit! managed-submit!
                                            :submit-event! managed-submit!
