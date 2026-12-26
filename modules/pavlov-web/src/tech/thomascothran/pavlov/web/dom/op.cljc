@@ -16,6 +16,9 @@
 
 #?(:cljs
    (defn- reorder-children!
+     "Put the children named by `child-ids` in that order, in the places those
+     same children hold now. Everything else in `dom-node` stays where it is.
+     IDs that match no child are ignored."
      [dom-node child-ids]
      (let [children (interop/collection-seq (.-children dom-node))
            children-by-id (reduce (fn [acc child]
@@ -25,10 +28,21 @@
                                         acc)))
                                   {}
                                   children)
-           ordered-children (keep children-by-id child-ids)]
-       (call-member! dom-node
-                     "replaceChildren"
-                     ordered-children))))
+           ordered-children (vec (keep #(get children-by-id %) (distinct child-ids)))
+           listed (set ordered-children)
+           places (filterv #(contains? listed %) children)
+           moves (into []
+                       (remove (fn [[place child]] (identical? place child)))
+                       (map vector places ordered-children))
+           ;; Mark every place before moving anything, because each move takes a
+           ;; child out of another place.
+           marked-moves (mapv (fn [[place child]]
+                                (let [marker (.createComment (.-ownerDocument dom-node) "")]
+                                  (.insertBefore dom-node marker place)
+                                  [marker child]))
+                              moves)]
+       (doseq [[marker child] marked-moves]
+         (.replaceChild dom-node child marker)))))
 
 #?(:cljs
    (defn- query-dom-nodes

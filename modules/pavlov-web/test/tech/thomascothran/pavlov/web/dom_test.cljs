@@ -211,6 +211,44 @@
            (->> (interop/collection-seq (.querySelectorAll tbody "tr"))
                 (map #(.getAttribute % "id")))))))
 
+(defn- reorder-list
+  "Run a `:reorder-children` op on a list, and return the list element."
+  [list-html child-ids]
+  (let [document (-> (JSDOM. (str "<ul id=\"list\">" list-html "</ul>"))
+                     (.-window)
+                     (.-document))
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))]
+    (b/notify! bthread nil)
+    (b/notify! bthread {:type :pavlov.web.dom/op
+                        :selector "#list"
+                        :kind :reorder-children
+                        :child-ids child-ids})
+    (.querySelector document "#list")))
+
+(deftest reorder-children-keeps-other-children-in-place
+  (is (= (str "<li>Header</li> <li id=\"b\"></li><!--note-->"
+              "<li id=\"x\"></li>text<li id=\"a\"></li><li id=\"c\"></li>")
+         (.-innerHTML
+          (reorder-list (str "<li>Header</li> <li id=\"a\"></li><!--note-->"
+                             "<li id=\"x\"></li>text<li id=\"b\"></li><li id=\"c\"></li>")
+                        ["b" "a"])))
+      "children that are not listed or have no ID, text and comments all stay"))
+
+(deftest reorder-children-moves-several-children
+  (is (= "<li id=\"c\"></li><li id=\"a\"></li><li id=\"d\"></li><li id=\"b\"></li>"
+         (.-innerHTML
+          (reorder-list (str "<li id=\"a\"></li><li id=\"b\"></li>"
+                             "<li id=\"c\"></li><li id=\"d\"></li>")
+                        ["c" "a" "d" "b"])))))
+
+(deftest reorder-children-ignores-unknown-and-repeated-ids
+  (is (= "<li id=\"b\"></li><li id=\"a\"></li><li id=\"c\"></li>"
+         (.-innerHTML
+          (reorder-list "<li id=\"a\"></li><li id=\"b\"></li><li id=\"c\"></li>"
+                        ["missing" "b" "a" "b"]))))
+  (is (= "<li id=\"a\"></li>"
+         (.-innerHTML (reorder-list "<li id=\"a\"></li>" [])))))
+
 (deftest make-dom-op-bthread-runs-multiple-dom-ops-from-batched-event
   (let [document (-> (JSDOM. "<input id=\"search\" value=\"before\"><div id=\"status\">idle</div>")
                      (.-window)

@@ -22,9 +22,9 @@ Reordering `Header, a, b, c` with `:child-ids ["b" "a"]` leaves only `b, a`.
 are, so the result is `Header, b, a, c`. We rejected moving unlisted children to
 the end, because that puts the header at the bottom.
 
-- [ ] Test: children that are not listed, or have no ID, keep their positions.
-- [ ] Test: IDs that match no child are ignored, as they are now.
-- [ ] Fix `reorder-children!` in `web/dom/op.cljc`.
+- [x] Test: children that are not listed, or have no ID, keep their positions.
+- [x] Test: IDs that match no child are ignored, as they are now.
+- [x] Fix `reorder-children!` in `web/dom/op.cljc`.
 
 ### 14. Responses lose their status
 
