@@ -74,7 +74,7 @@ or submit late would turn a double click into two actions.
 
 ### Finish step 1
 
-- [ ] Mark 13, 14 and 17 as done in `assessment.html`.
+- [x] Mark 13, 14 and 17 as done in `assessment.html`.
 
 ## Later steps
 

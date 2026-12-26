@@ -45,14 +45,14 @@
 <p class="meta">Reviewed 23 December 2026 at commit <code>69b062b</code>. Updated 25 December 2026 at <code>7710c40</code>, after findings 1 to 12 were fixed. Order of work revised 26 December 2026, after those fixes were squash merged into <code>master</code> as <code>8ba608e</code>. Covers the library in <code>modules/pavlov-web</code>, the example app, the tests, and the build and release setup.</p>
 
 <h2 id="verdict">Verdict</h2>
-<p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. Findings 13 to 20 are still open; none of them is critical or high.</p>
+<p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. So are findings 13, 14 and 17. The findings still open are below; none of them is critical or high.</p>
 <p><strong>CI now runs the example app in Chrome</strong>, on the optimized ClojureScript build and the Squint build. Most of the fixed bugs had passed every existing test, because the fakes behaved differently from a browser. Against the original library and game server, 9 of the 15 browser tests fail.</p>
 <p><strong>It still needs work before real use:</strong> the open findings below, documentation, and the release process.</p>
 
 <h2 id="order">Suggested order of work</h2>
 <p>The library is pre-alpha and has no users, so APIs can change freely, without migration notes or compatibility code.</p>
 <ol>
-  <li><strong>Fix what loses data or misreports it:</strong> reordering that deletes children (<a href="#f13">13</a>), responses without a status (<a href="#f14">14</a>), and input that arrives after its submit (<a href="#f17">17</a>).</li>
+  <li><strong>Done. Fix what loses data or misreports it:</strong> reordering that deletes children (<a href="#f13">13</a>), responses without a status (<a href="#f14">14</a>), and input that arrives after its submit (<a href="#f17">17</a>).</li>
   <li><strong>Detect dead connections</strong> (<a href="#f18">18</a>).</li>
   <li><strong>Finish the DOM event API:</strong> removable listeners (<a href="#f15">15</a>) and custom events (<a href="#f16">16</a>).</li>
   <li><strong>Fix the example's duplicate runtimes</strong> (<a href="#f19">19</a>).</li>
@@ -79,6 +79,9 @@
 <tr id="f10"><td>10</td><td>Every message was logged to the console</td><td class="sev high">High</td><td>The library logs only warnings and errors. The example logs event types from a subscriber.</td><td><code>46cb1fa</code></td></tr>
 <tr id="f11"><td>11</td><td>Customising <code>:prevent-default?</code> broke form submits</td><td class="sev high">High</td><td>Custom rules are merged with the defaults.</td><td><code>f88d0b2</code></td></tr>
 <tr id="f12"><td>12</td><td>Leaving out the "optional" codec broke the connection</td><td class="sev high">High</td><td>The transport's defaults apply.</td><td><code>f88d0b2</code></td></tr>
+<tr id="f13"><td>13</td><td>Reordering children deleted the ones not listed</td><td class="sev medium">Medium</td><td>Only the listed children swap places. Everything else stays where it is.</td><td><code>5055e2b</code></td></tr>
+<tr id="f14"><td>14</td><td>Non-JSON responses lost their status</td><td class="sev medium">Medium</td><td>Every HTTP reply is a response event with its status. Errors have a <code>:name</code>, so that a cancelled request can be recognised.</td><td><code>58839a9</code></td></tr>
+<tr id="f17"><td>17</td><td>Debounced input arrived after the submit it preceded</td><td class="sev medium">Medium</td><td>Input waiting in a form is sent just before its submit. Throttled <code>input</code> and <code>change</code> events also send the last value.</td><td><code>fba528e</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -96,25 +99,14 @@
 <table>
 <thead><tr><th>#</th><th>Finding</th><th>Severity</th><th>Evidence</th></tr></thead>
 <tbody>
-<tr><td>13</td><td><a href="#f13">Reordering children deletes the ones not listed</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
-<tr><td>14</td><td><a href="#f14">Non-JSON responses lose their status</a></td><td class="sev medium">Medium</td><td>Chrome</td></tr>
 <tr><td>15</td><td><a href="#f15">DOM listeners cannot be removed</a></td><td class="sev medium">Medium</td><td>Read</td></tr>
 <tr><td>16</td><td><a href="#f16">Custom DOM events are never redirected</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
-<tr><td>17</td><td><a href="#f17">Debounced input arrives after the submit it preceded</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
 <tr><td>18</td><td><a href="#f18">Dead connections go unnoticed</a></td><td class="sev medium">Medium</td><td>Read</td></tr>
 <tr><td>19</td><td><a href="#f19">Concurrent first visitors start duplicate runtimes (example)</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
 <tr><td>20</td><td><a href="#f20">Smaller issues</a></td><td class="sev low">Low</td><td>Mixed</td></tr>
 </tbody>
 </table>
 </div>
-
-<h3 id="f13">13. Reordering children deletes the ones not listed</h3>
-<p class="where"><code>web/dom/op.cljc:17-31</code></p>
-<p><code>:reorder-children</code> removes any child that has no ID or is missing from <code>:child-ids</code>. If a row is added while a sort is in progress, it disappears. Keep unlisted children at the end, or rename the operation so the deletion is explicit.</p>
-
-<h3 id="f14">14. Non-JSON responses lose their status</h3>
-<p class="where"><code>web/fetch.cljc:49-59</code></p>
-<p>A successful 204 and a 500 with an HTML body both become error events containing only a JSON parse message. The program cannot tell success from server failure. The README documents JSON parse failures as errors, but the status and headers should still be included. Also needed: text and empty bodies, cancellation, timeouts, and the error's <code>name</code>, so that an abort can be recognised.</p>
 
 <h3 id="f15">15. DOM listeners cannot be removed</h3>
 <p class="where"><code>web/dom.cljc:174-218</code></p>
@@ -123,10 +115,6 @@
 <h3 id="f16">16. Custom DOM events are never redirected</h3>
 <p class="where"><code>web/dom.cljc:69-75</code></p>
 <p>You can add <code>pointerdown</code> through <code>:events</code> and <code>:translators</code>, and the raw event is submitted. But the redirect bthread knows only the built-in list, so <code>pavlov-on-pointerdown</code> does nothing. Let it accept the same event set.</p>
-
-<h3 id="f17">17. Debounced input arrives after the submit it preceded</h3>
-<p class="where"><code>web/dom/scheduler.cljc:90-115</code></p>
-<p>If someone types in a debounced field and submits at once, the program sees <code>submit</code> first and <code>input</code> second. An autosave or validation bthread can then act on a form that has already been sent. Flush pending events for a form before its submit. Throttling has a related gap: it drops the final event, so the last value typed can be missed.</p>
 
 <h3 id="f18">18. Dead connections go unnoticed</h3>
 <p class="where"><code>web/client/websocket_connection.cljs:32-58</code>, <code>web/server/ring_websocket.clj:38-42</code></p>
