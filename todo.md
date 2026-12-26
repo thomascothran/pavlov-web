@@ -62,12 +62,15 @@ changes, so the last value is lost.
 **Decision:** send a form's waiting input just before its submit. When a
 throttle interval ends, send the latest value if any were held back.
 
-- [ ] Test: waiting input arrives before the submit, with the typed value, and
+The second part applies to `input` and `change` only. Sending a held-back click
+or submit late would turn a double click into two actions.
+
+- [x] Test: waiting input arrives before the submit, with the typed value, and
       only once.
-- [ ] Test: submitting one form does not send input waiting in another.
-- [ ] Test: typing `c`, `ca`, `cat` quickly with a throttle sends `c`, then `cat`.
-- [ ] Test: a single throttled event is sent once.
-- [ ] Fix `web/dom/scheduler.cljc`, and `web/dom.cljc` if needed.
+- [x] Test: submitting one form does not send input waiting in another.
+- [x] Test: typing `c`, `ca`, `cat` quickly with a throttle sends `c`, then `cat`.
+- [x] Test: a single throttled event is sent once.
+- [x] Fix `web/dom/scheduler.cljc`, and `web/dom.cljc` if needed.
 
 ### Finish step 1
 

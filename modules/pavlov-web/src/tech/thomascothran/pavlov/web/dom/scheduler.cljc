@@ -1,4 +1,17 @@
-(ns tech.thomascothran.pavlov.web.dom.scheduler)
+(ns tech.thomascothran.pavlov.web.dom.scheduler
+  "Debounce and throttle DOM events.
+
+  Each element and event name with a running timer has a bucket:
+
+  - `:token` identifies the timer.
+  - `:waiting` is the latest event that was held back, if there is one."
+  (:require [tech.thomascothran.pavlov.web.dom.interop :as interop]))
+
+(def ^:private value-event-names
+  "Events that report the latest value of a control. When these are throttled, the
+  last one still has to arrive. Others, such as clicks, are actions: sending a
+  second click late would turn a double click into two clicks."
+  #{"input" "change"})
 
 (defn- debounce-key
   [attr-prefix event-name]
@@ -25,12 +38,14 @@
              (.get event->value event-name))
      :clj (get @store [element event-name])))
 
-(defn- bucket-contains?
-  [store element event-name]
-  #?(:cljs (if-let [event->value (.get store element)]
-             (.has event->value event-name)
-             false)
-     :clj (contains? @store [element event-name])))
+(defn- all-buckets
+  "Return `[element event-name bucket]` for every bucket."
+  [store]
+  #?(:cljs (vec (for [element-entry (interop/collection-seq (.entries store))
+                      event-entry (interop/collection-seq (.entries (aget element-entry 1)))]
+                  [(aget element-entry 0) (aget event-entry 0) (aget event-entry 1)]))
+     :clj (mapv (fn [[[element event-name] bucket]] [element event-name bucket])
+                @store)))
 
 (defn- put-bucket!
   [store element event-name value]
@@ -54,11 +69,6 @@
    ((get params :translator)
     (get params :native-event)
     (get params :context))))
-
-(defn- scheduled-params
-  [params token]
-  (assoc (select-keys params [:native-event :context :translator :submit!])
-         :token token))
 
 (defn- shaping-ms
   [attr-prefix context]
@@ -87,41 +97,94 @@
             (throw (ex-info "clear-timeout! unavailable on clj"
                             {:fn `make-event-scheduler})))))
 
+(defn- start-timer!
+  "Call `(on-end bucket)` after `delay-ms`, unless the bucket has a newer timer by
+  then. Return the timer's token."
+  [{:keys [store set-timeout!]} element event-name delay-ms on-end]
+  (let [!token (volatile! nil)
+        token (set-timeout!
+               (fn []
+                 (when-let [bucket (bucket-value store element event-name)]
+                   (when (= (get bucket :token) @!token)
+                     (on-end bucket))))
+               delay-ms)]
+    (vreset! !token token)
+    token))
+
+(defn- hold-back
+  "Make `params` the event that waits in `bucket`."
+  [{:keys [!held-count]} bucket params]
+  (assoc bucket :waiting (assoc params :order (swap! !held-count inc))))
+
 (defn- schedule-debounce!
-  [{:keys [store set-timeout! clear-timeout! element event-name delay-ms]} params]
+  [{:keys [store clear-timeout!] :as scheduler} element event-name delay-ms params]
   (let [previous-token (get (bucket-value store element event-name) :token)
-        !token (volatile! nil)
-        callback (fn []
-                   (when-let [latest-params (bucket-value store element event-name)]
-                     (when (= (get latest-params :token) @!token)
-                       (remove-bucket! store element event-name)
-                       (submit-translated! latest-params))))
-        token (set-timeout! callback delay-ms)]
+        token (start-timer! scheduler element event-name delay-ms
+                            (fn [bucket]
+                              (remove-bucket! store element event-name)
+                              (when-let [waiting (get bucket :waiting)]
+                                (submit-translated! waiting))))]
     (when previous-token
       (clear-timeout! previous-token))
-    (vreset! !token token)
-    (put-bucket! store element event-name (scheduled-params params token))))
+    (put-bucket! store element event-name
+                 (hold-back scheduler {:token token} params))))
+
+(defn- start-throttle-interval!
+  [{:keys [store] :as scheduler} element event-name delay-ms]
+  (let [on-end (fn [bucket]
+                 (if-let [waiting (get bucket :waiting)]
+                   (do (start-throttle-interval! scheduler element event-name delay-ms)
+                       (submit-translated! waiting))
+                   (remove-bucket! store element event-name)))
+        token (start-timer! scheduler element event-name delay-ms on-end)]
+    (put-bucket! store element event-name {:token token})))
 
 (defn- schedule-throttle!
-  [{:keys [store set-timeout! element event-name delay-ms]} params]
-  (when-not (bucket-contains? store element event-name)
-    (let [!token (volatile! nil)
-          callback (fn []
-                     (when (= (bucket-value store element event-name) @!token)
-                       (remove-bucket! store element event-name)))
-          token (set-timeout! callback delay-ms)]
-      (vreset! !token token)
-      (put-bucket! store element event-name token)
-      (submit-translated! params))))
+  [{:keys [store] :as scheduler} element event-name delay-ms params]
+  (if-let [bucket (bucket-value store element event-name)]
+    (when (contains? value-event-names event-name)
+      (put-bucket! store element event-name (hold-back scheduler bucket params)))
+    (do (start-throttle-interval! scheduler element event-name delay-ms)
+        (submit-translated! params))))
+
+(defn- in-form?
+  [form params]
+  #?(:cljs (when-let [target (some-> (get params :native-event) .-target)]
+             (or (identical? form (.-form target))
+                 (.contains form target)))
+     :clj false))
+
+(defn- submit-waiting-in-form!
+  "Submit the events waiting in `form`, in the order they occurred. Their timers
+  keep running, but have nothing left to send."
+  [{:keys [store]} form]
+  (let [waiting (->> (all-buckets store)
+                     (filter (fn [[_ _ bucket]]
+                               (some->> (get bucket :waiting) (in-form? form))))
+                     (sort-by (fn [[_ _ bucket]]
+                                (get-in bucket [:waiting :order])))
+                     vec)]
+    (doseq [[element event-name bucket] waiting]
+      (put-bucket! store element event-name (dissoc bucket :waiting))
+      (submit-translated! (get bucket :waiting)))))
 
 (defn make-event-scheduler
+  "Return a function that submits a translated DOM event now or later, depending
+  on the matched element's `<prefix>-<event>-debounce-ms` and
+  `<prefix>-<event>-throttle-ms` attributes.
+
+  - Debounce sends the latest event once no other has come for that long.
+  - Throttle sends the first event at once and then at most one per interval. For
+    `input` and `change` it sends the latest one held back when the interval ends.
+    Other events held back are dropped.
+  - Events waiting in a form are sent just before the form's `submit`."
   [opts]
-  (let [debounces (make-bucket-store)
-        throttles (make-bucket-store)
-        set-timeout! (or (get opts :set-timeout!)
-                         (default-set-timeout!))
-        clear-timeout! (or (get opts :clear-timeout!)
-                           (default-clear-timeout!))
+  (let [scheduler {:store (make-bucket-store)
+                   :!held-count (atom 0)
+                   :set-timeout! (or (get opts :set-timeout!)
+                                     (default-set-timeout!))
+                   :clear-timeout! (or (get opts :clear-timeout!)
+                                       (default-clear-timeout!))}
         attr-prefix (get opts :attr-prefix "pavlov")]
     (fn [params]
       (let [context (get params :context)
@@ -130,23 +193,14 @@
             shaping (shaping-ms attr-prefix context)
             debounce-ms (get shaping :debounce-ms)
             throttle-ms (get shaping :throttle-ms)]
+        (when (= "submit" event-name)
+          (submit-waiting-in-form! scheduler (.-target (get params :native-event))))
         (cond
           debounce-ms
-          (schedule-debounce! {:store debounces
-                               :set-timeout! set-timeout!
-                               :clear-timeout! clear-timeout!
-                               :element element
-                               :event-name event-name
-                               :delay-ms debounce-ms}
-                              params)
+          (schedule-debounce! scheduler element event-name debounce-ms params)
 
           throttle-ms
-          (schedule-throttle! {:store throttles
-                               :set-timeout! set-timeout!
-                               :element element
-                               :event-name event-name
-                               :delay-ms throttle-ms}
-                              params)
+          (schedule-throttle! scheduler element event-name throttle-ms params)
 
           :else
           (submit-translated! params))))))

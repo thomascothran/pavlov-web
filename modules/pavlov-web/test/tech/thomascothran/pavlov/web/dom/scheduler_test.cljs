@@ -89,64 +89,60 @@
              :dom/input {:value "Buy milk"}}]
            @!submitted))))
 
-(deftest make-event-scheduler-throttles-opted-in-events-with-leading-edge-delivery
-  (let [{:keys [!scheduled !cleared set-timeout! clear-timeout!]} (make-fake-timeouts)
-        !translated (atom [])
-        !submitted (atom [])
-        matched-el #js {}
-        context {:dom/event-name "input"
-                 :matched-el matched-el
-                 :pavlov-on-input :task-form/input-changed
-                 :pavlov-input-throttle-ms "10"}
-        first-event #js {:value "Buy"}
-        second-event #js {:value "Buy milk"}
-        third-event #js {:value "Buy milk now"}
-        event-scheduler! (scheduler/make-event-scheduler {:set-timeout! set-timeout!
-                                                          :clear-timeout! clear-timeout!})
-        translator (fn [event resolved-context]
-                     (swap! !translated conj [event resolved-context])
-                     {:type :dom/input
-                      :dom/input {:value (.-value event)}})
-        submit! (fn [event]
-                  (swap! !submitted conj event))]
-    (event-scheduler! {:native-event first-event
-                       :context context
-                       :translator translator
-                       :submit! submit!})
-    (is (= [[first-event context]]
-           @!translated))
-    (is (= [{:type :dom/input
-             :dom/input {:value "Buy"}}]
-           @!submitted))
-    (is (= [{:token :timer-1
-             :f (:f (first @!scheduled))
-             :ms 10}]
-           @!scheduled))
-    (event-scheduler! {:native-event second-event
-                       :context context
-                       :translator translator
-                       :submit! submit!})
-    (is (= [[first-event context]]
-           @!translated))
-    (is (= [{:type :dom/input
-             :dom/input {:value "Buy"}}]
-           @!submitted))
-    (is (= [] @!cleared))
-    ((:f (first @!scheduled)))
-    (event-scheduler! {:native-event third-event
-                       :context context
-                       :translator translator
-                       :submit! submit!})
-    (is (= [[first-event context]
-            [third-event context]]
-           @!translated))
-    (is (= [{:type :dom/input
-             :dom/input {:value "Buy"}}
-            {:type :dom/input
-             :dom/input {:value "Buy milk now"}}]
-           @!submitted))
-    (is (= 2
-           (count @!scheduled)))))
+(defn- throttled-events
+  "Return `:send!`, which schedules an event with a value, `:end-interval!`,
+  which fires the newest timer, and the submitted values."
+  [event-name]
+  (let [{:keys [!scheduled set-timeout! clear-timeout!]} (make-fake-timeouts)
+        !values (atom [])
+        element #js {}
+        schedule! (scheduler/make-event-scheduler {:set-timeout! set-timeout!
+                                                   :clear-timeout! clear-timeout!})]
+    {:!scheduled !scheduled
+     :!values !values
+     :end-interval! (fn [] ((:f (last @!scheduled))))
+     :send! (fn [value]
+              (schedule! {:native-event #js {:value value}
+                          :context {:dom/event-name event-name
+                                    :matched-el element
+                                    (keyword (str "pavlov-" event-name "-throttle-ms")) "10"}
+                          :translator (fn [native-event _context]
+                                        {:value (.-value native-event)})
+                          :submit! #(swap! !values conj (:value %))}))}))
+
+(deftest throttled-input-sends-the-first-value-then-the-latest
+  (let [{:keys [!scheduled !values send! end-interval!]} (throttled-events "input")]
+    (run! send! ["c" "ca" "cat"])
+    (is (= ["c"] @!values))
+    (is (= [10] (mapv :ms @!scheduled)))
+    (end-interval!)
+    (is (= ["c" "cat"] @!values))
+    (is (= [10 10] (mapv :ms @!scheduled))
+        "the latest value starts an interval of its own")
+    (send! "cats")
+    (is (= ["c" "cat"] @!values))
+    (end-interval!)
+    (is (= ["c" "cat" "cats"] @!values))
+    (end-interval!)
+    (is (= ["c" "cat" "cats"] @!values))
+    (send! "dog")
+    (is (= ["c" "cat" "cats" "dog"] @!values)
+        "an interval with nothing held back ends the throttling")))
+
+(deftest a-single-throttled-event-is-sent-once
+  (let [{:keys [!scheduled !values send! end-interval!]} (throttled-events "input")]
+    (send! "c")
+    (end-interval!)
+    (is (= ["c"] @!values))
+    (is (= 1 (count @!scheduled)))))
+
+(deftest repeated-throttled-actions-are-dropped
+  ;; A second click is a repeated action, not a newer value. Sending it late
+  ;; would turn a double click into two clicks.
+  (let [{:keys [!values send! end-interval!]} (throttled-events "click")]
+    (run! send! ["first" "second"])
+    (end-interval!)
+    (is (= ["first"] @!values))))
 
 (deftest throttle-buckets-distinguish-different-dom-elements
   (let [{:keys [!scheduled set-timeout! clear-timeout!]} (make-fake-timeouts)

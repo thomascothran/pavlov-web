@@ -984,7 +984,7 @@
              :value "Buy milk"}]
            @!submitted-events))))
 
-(deftest attach-dom-events-throttled-input-delivers-leading-edge-and-suppresses-until-reopened
+(deftest attach-dom-events-throttled-input-delivers-the-first-then-the-latest-event
   (let [{:keys [!scheduled !cleared set-timeout! clear-timeout!]} (make-fake-timeouts)
         dom (JSDOM. (str "<div id=\"root\">"
                          "  <input id=\"task\""
@@ -1032,14 +1032,105 @@
              :value "Buy"}]
            @!submitted-events))
     (is (= [] @!cleared))
-    ((:f (first @!scheduled)))
     (.dispatchEvent input third-event)
+    ((:f (first @!scheduled)))
     (is (= 2 (count @!translated)))
     (is (= [{:type :task-form/throttled-input
              :value "Buy"}
             {:type :task-form/throttled-input
              :value "Buy milk now"}]
            @!submitted-events))))
+
+(defn- attach-forms
+  "Attach DOM events to a page with `html`. Submitting a form clears its
+  fields. Return functions to type in a field, submit a form and fire every
+  timer that was not cleared, and the submitted events as `[type value]`."
+  [html]
+  (let [{:keys [!scheduled !cleared set-timeout! clear-timeout!]} (make-fake-timeouts)
+        window (.-window (JSDOM. (str "<div id=\"root\">" html "</div>")))
+        document (.-document window)
+        !events (atom [])]
+    (dom/attach-dom-events!
+     {:root (.querySelector document "#root")
+      :set-timeout! set-timeout!
+      :clear-timeout! clear-timeout!
+      :submit! (fn [event]
+                 (swap! !events conj
+                        [(:type event) (or (get-in event [:dom/input :value])
+                                           (get-in event [:dom/form :values]))])
+                 (when (= :dom/submit (:type event))
+                   (doseq [field (interop/collection-seq (.querySelectorAll document "input"))]
+                     (set! (.-value field) ""))))})
+    {:!events !events
+     :type! (fn [selector value]
+              (let [field (.querySelector document selector)]
+                (set! (.-value field) value)
+                (.dispatchEvent field (new (.-Event window) "input" #js {:bubbles true}))))
+     :submit-form! (fn [selector]
+                     (.dispatchEvent (.querySelector document selector)
+                                     (new (.-Event window) "submit"
+                                          #js {:bubbles true :cancelable true})))
+     :fire-timers! (fn []
+                     (doseq [{:keys [token f]} @!scheduled]
+                       (when-not (some #(= token %) @!cleared)
+                         (f))))}))
+
+(deftest waiting-debounced-input-is-sent-once-before-its-forms-submit
+  (let [{:keys [!events type! submit-form! fire-timers!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\">"
+                           "<input id=\"a\" name=\"a\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\">"
+                           "<input id=\"b\" name=\"b\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\"></form>"))
+        expected [[:dom/input "second"]
+                  [:dom/input "first, changed"]
+                  [:dom/submit {"a" "first, changed" "b" "second"}]]]
+    (type! "#a" "first")
+    (type! "#b" "second")
+    (type! "#a" "first, changed")
+    (is (= [] @!events))
+    (submit-form! "#f")
+    (is (= expected @!events)
+        "in the order they were typed")
+    (fire-timers!)
+    (is (= expected @!events))))
+
+(deftest waiting-throttled-input-is-sent-once-before-its-forms-submit
+  (let [{:keys [!events type! submit-form! fire-timers!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\">"
+                           "<input id=\"a\" name=\"a\" pavlov-on-input=\"typed\""
+                           " pavlov-input-throttle-ms=\"10\"></form>"))
+        expected [[:dom/input "c"]
+                  [:dom/input "cat"]
+                  [:dom/submit {"a" "cat"}]]]
+    (run! #(type! "#a" %) ["c" "ca" "cat"])
+    (submit-form! "#f")
+    (is (= expected @!events))
+    (fire-timers!)
+    (is (= expected @!events))))
+
+(deftest submitting-a-form-does-not-send-input-waiting-outside-it
+  (let [{:keys [!events type! submit-form! fire-timers!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\"></form>"
+                           "<form><input id=\"other\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\"></form>"
+                           "<input id=\"loose\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\">"))]
+    (type! "#other" "x")
+    (type! "#loose" "y")
+    (submit-form! "#f")
+    (is (= [[:dom/submit {}]] @!events))
+    (fire-timers!)
+    (is (= 3 (count @!events)))))
+
+(deftest input-placed-outside-its-form-is-sent-before-the-submit
+  (let [{:keys [!events type! submit-form!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\"></form>"
+                           "<input id=\"a\" name=\"a\" form=\"f\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\">"))]
+    (type! "#a" "x")
+    (submit-form! "#f")
+    (is (= [[:dom/input "x"] [:dom/submit {"a" "x"}]] @!events))))
 
 (deftest default-input-translator-includes-minimal-target-identity-for-text-input-events
   (let [document (-> (JSDOM. "<input id=\"task\" name=\"task\" value=\"Buy milk\">")
