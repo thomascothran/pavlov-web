@@ -32,6 +32,24 @@
                          :forwarded-events #{:runtime-test/send}}
                         opts)))
 
+(deftest cleanup-closes-the-connection-and-stops-dom-events
+  (with-runtime-dom
+    (fn [document _window]
+      (let [!submitted (atom [])
+            !closed (atom 0)
+            {:keys [cleanup!]}
+            (init-runtime! document
+                           {:make-connection (fn [_opts]
+                                               {:cleanup! #(swap! !closed inc)})
+                            :submit-event! (fn [_program event]
+                                             (swap! !submitted conj (:type event)))})
+            click! #(.click (.querySelector document "#send"))]
+        (click!)
+        (cleanup!)
+        (click!)
+        (is (= 1 @!closed))
+        (is (= [:dom/click] @!submitted))))))
+
 (deftest init-delegates-websocket-lifecycle-to-connection-manager
   (with-runtime-dom
     (fn [document _window]

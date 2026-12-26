@@ -168,9 +168,20 @@
       (put-bucket! store element event-name (dissoc bucket :waiting))
       (submit-translated! (get bucket :waiting)))))
 
+(defn- cancel-all!
+  "Stop every timer, and drop the events that are waiting."
+  [{:keys [store clear-timeout!]}]
+  (doseq [[element event-name bucket] (all-buckets store)]
+    (clear-timeout! (get bucket :token))
+    (remove-bucket! store element event-name)))
+
 (defn make-event-scheduler
-  "Return a function that submits a translated DOM event now or later, depending
-  on the matched element's `<prefix>-<event>-debounce-ms` and
+  "Return `{:schedule! ... :cancel! ...}`.
+
+  `:cancel!` stops every timer and drops the events that are waiting.
+
+  `:schedule!` submits a translated DOM event now or later, depending on the
+  matched element's `<prefix>-<event>-debounce-ms` and
   `<prefix>-<event>-throttle-ms` attributes.
 
   - Debounce sends the latest event once no other has come for that long.
@@ -186,21 +197,23 @@
                    :clear-timeout! (or (get opts :clear-timeout!)
                                        (default-clear-timeout!))}
         attr-prefix (get opts :attr-prefix "pavlov")]
-    (fn [params]
-      (let [context (get params :context)
-            event-name (get context :dom/event-name)
-            element (get context :matched-el)
-            shaping (shaping-ms attr-prefix context)
-            debounce-ms (get shaping :debounce-ms)
-            throttle-ms (get shaping :throttle-ms)]
-        (when (= "submit" event-name)
-          (submit-waiting-in-form! scheduler (.-target (get params :native-event))))
-        (cond
-          debounce-ms
-          (schedule-debounce! scheduler element event-name debounce-ms params)
+    {:cancel! (fn [] (cancel-all! scheduler))
+     :schedule!
+     (fn [params]
+       (let [context (get params :context)
+             event-name (get context :dom/event-name)
+             element (get context :matched-el)
+             shaping (shaping-ms attr-prefix context)
+             debounce-ms (get shaping :debounce-ms)
+             throttle-ms (get shaping :throttle-ms)]
+         (when (= "submit" event-name)
+           (submit-waiting-in-form! scheduler (.-target (get params :native-event))))
+         (cond
+           debounce-ms
+           (schedule-debounce! scheduler element event-name debounce-ms params)
 
-          throttle-ms
-          (schedule-throttle! scheduler element event-name throttle-ms params)
+           throttle-ms
+           (schedule-throttle! scheduler element event-name throttle-ms params)
 
-          :else
-          (submit-translated! params))))))
+           :else
+           (submit-translated! params))))}))

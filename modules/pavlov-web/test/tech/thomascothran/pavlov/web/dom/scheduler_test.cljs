@@ -20,6 +20,11 @@
      :set-timeout! set-timeout!
      :clear-timeout! clear-timeout!}))
 
+(defn- make-schedule-fn
+  [set-timeout! clear-timeout!]
+  (:schedule! (scheduler/make-event-scheduler {:set-timeout! set-timeout!
+                                               :clear-timeout! clear-timeout!})))
+
 (deftest make-event-scheduler-debounces-opted-in-events-via-injected-set-timeout
   (let [{:keys [!scheduled !cleared set-timeout! clear-timeout!]} (make-fake-timeouts)
         !translated (atom [])
@@ -30,8 +35,7 @@
                  :matched-el matched-el
                  :pavlov-on-input :task-form/input-changed
                  :pavlov-input-debounce-ms "10"}
-        event-scheduler! (scheduler/make-event-scheduler {:set-timeout! set-timeout!
-                                                          :clear-timeout! clear-timeout!})
+        event-scheduler! (make-schedule-fn set-timeout! clear-timeout!)
         translator (fn [event resolved-context]
                      (swap! !translated conj [event resolved-context])
                      {:type :dom/input
@@ -62,8 +66,7 @@
                  :pavlov-input-debounce-ms "10"}
         first-event #js {:value "Buy"}
         second-event #js {:value "Buy milk"}
-        event-scheduler! (scheduler/make-event-scheduler {:set-timeout! set-timeout!
-                                                          :clear-timeout! clear-timeout!})
+        event-scheduler! (make-schedule-fn set-timeout! clear-timeout!)
         translator (fn [event resolved-context]
                      (swap! !translated conj [event resolved-context])
                      {:type :dom/input
@@ -96,8 +99,7 @@
   (let [{:keys [!scheduled set-timeout! clear-timeout!]} (make-fake-timeouts)
         !values (atom [])
         element #js {}
-        schedule! (scheduler/make-event-scheduler {:set-timeout! set-timeout!
-                                                   :clear-timeout! clear-timeout!})]
+        schedule! (make-schedule-fn set-timeout! clear-timeout!)]
     {:!scheduled !scheduled
      :!values !values
      :end-interval! (fn [] ((:f (last @!scheduled))))
@@ -149,8 +151,7 @@
         !submitted (atom [])
         first-element #js {}
         second-element #js {}
-        schedule! (scheduler/make-event-scheduler {:set-timeout! set-timeout!
-                                                    :clear-timeout! clear-timeout!})
+        schedule! (make-schedule-fn set-timeout! clear-timeout!)
         translator (fn [native-event _context]
                      {:type :dom/input :value (.-value native-event)})
         submit! #(swap! !submitted conj %)
@@ -172,8 +173,7 @@
   (let [{:keys [!scheduled set-timeout! clear-timeout!]} (make-fake-timeouts)
         !submitted (atom [])
         element #js {}
-        schedule! (scheduler/make-event-scheduler {:set-timeout! set-timeout!
-                                                    :clear-timeout! clear-timeout!})
+        schedule! (make-schedule-fn set-timeout! clear-timeout!)
         translator (fn [_native-event context]
                      {:type (keyword "dom" (:dom/event-name context))})
         submit! #(swap! !submitted conj %)]
@@ -199,8 +199,7 @@
         !submitted (atom [])
         first-element #js {}
         second-element #js {}
-        schedule! (scheduler/make-event-scheduler {:set-timeout! set-timeout!
-                                                    :clear-timeout! clear-timeout!})
+        schedule! (make-schedule-fn set-timeout! clear-timeout!)
         translator (fn [native-event _context]
                      {:type :dom/input :value (.-value native-event)})
         submit! #(swap! !submitted conj %)

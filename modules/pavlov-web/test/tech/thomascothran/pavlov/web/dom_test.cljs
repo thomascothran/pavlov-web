@@ -1043,25 +1043,28 @@
 
 (defn- attach-forms
   "Attach DOM events to a page with `html`. Submitting a form clears its
-  fields. Return functions to type in a field, submit a form and fire every
-  timer that was not cleared, and the submitted events as `[type value]`."
+  fields. Return functions to detach, type in a field, submit a form and fire
+  every timer that was not cleared, and the submitted events as `[type value]`."
   [html]
   (let [{:keys [!scheduled !cleared set-timeout! clear-timeout!]} (make-fake-timeouts)
         window (.-window (JSDOM. (str "<div id=\"root\">" html "</div>")))
         document (.-document window)
-        !events (atom [])]
-    (dom/attach-dom-events!
-     {:root (.querySelector document "#root")
-      :set-timeout! set-timeout!
-      :clear-timeout! clear-timeout!
-      :submit! (fn [event]
-                 (swap! !events conj
-                        [(:type event) (or (get-in event [:dom/input :value])
-                                           (get-in event [:dom/form :values]))])
-                 (when (= :dom/submit (:type event))
-                   (doseq [field (interop/collection-seq (.querySelectorAll document "input"))]
-                     (set! (.-value field) ""))))})
+        !events (atom [])
+        submit! (fn [event]
+                  (swap! !events conj
+                         [(:type event) (or (get-in event [:dom/input :value])
+                                            (get-in event [:dom/form :values]))])
+                  (when (= :dom/submit (:type event))
+                    (doseq [field (interop/collection-seq (.querySelectorAll document "input"))]
+                      (set! (.-value field) ""))))
+        detach! (dom/attach-dom-events! {:root (.querySelector document "#root")
+                                         :set-timeout! set-timeout!
+                                         :clear-timeout! clear-timeout!
+                                         :submit! submit!})]
     {:!events !events
+     :!scheduled !scheduled
+     :!cleared !cleared
+     :detach! detach!
      :type! (fn [selector value]
               (let [field (.querySelector document selector)]
                 (set! (.-value field) value)
@@ -1074,6 +1077,37 @@
                      (doseq [{:keys [token f]} @!scheduled]
                        (when-not (some #(= token %) @!cleared)
                          (f))))}))
+
+(deftest detaching-stops-dom-events-and-drops-waiting-ones
+  (let [{:keys [!events !scheduled !cleared detach! type! submit-form! fire-timers!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\">"
+                           "<input id=\"a\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\">"
+                           "<input id=\"b\" pavlov-on-input=\"typed\""
+                           " pavlov-input-throttle-ms=\"10\"></form>"))]
+    (type! "#a" "debounced")
+    (type! "#b" "sent")
+    (type! "#b" "throttled")
+    (detach!)
+    (is (= (set (map :token @!scheduled)) (set @!cleared)))
+    (fire-timers!)
+    (type! "#a" "later")
+    (submit-form! "#f")
+    (is (= [[:dom/input "sent"]] @!events))
+    (is (nil? (detach!)) "detaching again does nothing")))
+
+(deftest detaching-leaves-other-listeners-on-the-same-root
+  (let [window (.-window (JSDOM. "<div id=\"root\"><button pavlov-on-click=\"x\"></button></div>"))
+        document (.-document window)
+        !events (atom [])
+        attach! (fn [id]
+                  (dom/attach-dom-events! {:root (.querySelector document "#root")
+                                           :submit! (fn [_] (swap! !events conj id))}))
+        detach-first! (attach! :first)]
+    (attach! :second)
+    (detach-first!)
+    (.click (.querySelector document "button"))
+    (is (= [:second] @!events))))
 
 (deftest waiting-debounced-input-is-sent-once-before-its-forms-submit
   (let [{:keys [!events type! submit-form! fire-timers!]}

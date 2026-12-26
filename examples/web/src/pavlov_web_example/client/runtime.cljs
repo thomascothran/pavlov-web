@@ -124,7 +124,8 @@
 
   Builds the app program, delegates websocket lifecycle/bridge wiring to
   `:make-connection`, starts that connection, attaches DOM events, and returns
-  the program, submit, transport, and cleanup handles. `:submit-event!` and
+  the program, submit, transport, and cleanup handles. `:cleanup!` closes the
+  connection and removes the DOM listeners. `:submit-event!` and
   `:attach-dom-events!` are injectable host seams. Encoding/decoding defaults
   remain example serialization policy; lifecycle defaults remain with the
   connection manager."
@@ -152,13 +153,15 @@
                                :bridge-bthread (:bridge-bthread connection)
                                :page-bthreads page-bthreads
                                :forwarded-events forwarded-events
-                               :forwarded-event->server-event forwarded-event->server-event})]
-    (reset! !program program)
-    (when-let [start! (:start! connection)]
-      (start!))
-    (attach-dom-events! {:root root
-                         :submit! submit!})
+                               :forwarded-event->server-event forwarded-event->server-event})
+        _ (reset! !program program)
+        _ (when-let [start! (:start! connection)]
+            (start!))
+        detach-dom-events! (attach-dom-events! {:root root
+                                                :submit! submit!})]
     {:program program
      :submit! submit!
      :transport (:transport connection)
-     :cleanup! (:cleanup! connection)}))
+     :cleanup! (fn []
+                 (detach-dom-events!)
+                 ((:cleanup! connection)))}))
