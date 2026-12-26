@@ -92,6 +92,29 @@
              :dom/input {:value "Buy milk"}}]
            @!submitted))))
 
+(deftest a-delay-that-is-not-a-number-is-ignored-with-a-warning
+  (let [{:keys [!scheduled set-timeout! clear-timeout!]} (make-fake-timeouts)
+        schedule! (make-schedule-fn set-timeout! clear-timeout!)
+        !submitted (atom [])
+        !warnings (atom [])
+        original-warn (.-warn js/console)]
+    (set! (.-warn js/console) #(swap! !warnings conj %))
+    (try
+      (doseq [bad ["abc" "" "-5"]
+              shaping ["debounce" "throttle"]]
+        (schedule! {:native-event #js {}
+                    :context {:dom/event-name "input"
+                              :matched-el #js {}
+                              (keyword (str "pavlov-input-" shaping "-ms")) bad}
+                    :translator (fn [_ _] :input)
+                    :submit! #(swap! !submitted conj %)}))
+      (finally
+        (set! (.-warn js/console) original-warn)))
+    (is (= [] @!scheduled))
+    (is (= (repeat 6 :input) @!submitted))
+    (is (= 6 (count @!warnings)))
+    (is (re-find #"pavlov-input-debounce-ms.*abc" (str (first @!warnings))))))
+
 (defn- throttled-events
   "Return `:send!`, which schedules an event with a value, `:end-interval!`,
   which fires the newest timer, and the submitted values."

@@ -749,7 +749,8 @@
                         :ctrl? true
                         :meta? false
                         :shift? true
-                        :repeat? false}}]
+                        :repeat? false
+                        :composing? false}}]
            @!submitted-events))))
 
 (deftest attach-dom-events-default-submit-prevents-default-for-opted-in-form-submits
@@ -1535,7 +1536,8 @@
                                :ctrlKey false
                                :metaKey false
                                :shiftKey true
-                               :repeat true})
+                               :repeat true
+                               :isComposing true})
          context {:dom/event-name "keydown"
                   :pavlov-on-keydown ":task-form/shortcut"
                   :pavlov-shortcut-scope "task-form"
@@ -1559,7 +1561,8 @@
                         :ctrl? false
                         :meta? false
                          :shift? true
-                         :repeat? true}}
+                         :repeat? true
+                         :composing? true}}
              (translator native-event context))))))
 
 (deftest get-default-translators-includes-drag-translator-with-pure-data-drag-metadata

@@ -184,6 +184,9 @@
                      {:translator `default-focus-translator}))))
 
 (defn default-keydown-translator
+  "`:composing?` in `:dom/key` is true while the user is composing text, for
+  example in Japanese or Chinese. Enter then accepts the text, so a bthread that
+  acts on Enter should ignore it."
   [native-event context]
   #?(:cljs
      (let [target (.-target native-event)
@@ -198,7 +201,8 @@
                         :ctrl? (.-ctrlKey native-event)
                         :meta? (.-metaKey native-event)
                         :shift? (.-shiftKey native-event)
-                        :repeat? (.-repeat native-event)}))
+                        :repeat? (.-repeat native-event)
+                        :composing? (boolean (.-isComposing native-event))}))
      :clj
      (throw (ex-info "default-keydown-translator is only available in cljs"
                      {:translator `default-keydown-translator}))))

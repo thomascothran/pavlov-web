@@ -22,10 +22,19 @@
   (keyword (str attr-prefix "-" event-name "-throttle-ms")))
 
 (defn- parse-ms
-  [value]
-  (when value
-    #?(:clj (Long/parseLong value)
-       :cljs (js/parseInt value 10))))
+  "The delay in `context` under `attr-key`, or nil if there is none or it is not
+  a number of milliseconds."
+  [context attr-key]
+  (when-let [value (get context attr-key)]
+    #?(:clj (parse-long value)
+       :cljs (let [ms (js/parseInt value 10)]
+               (if (<= 0 ms)
+                 ms
+                 (do
+                   (.warn js/console
+                          (str "[pavlov.web.dom] ignored " (name attr-key) "="
+                               (pr-str value) ": not a number of milliseconds"))
+                   nil))))))
 
 (defn- make-bucket-store
   []
@@ -73,8 +82,8 @@
 (defn- shaping-ms
   [attr-prefix context]
   (let [event-name (get context :dom/event-name)
-        debounce-ms (parse-ms (get context (debounce-key attr-prefix event-name)))
-        throttle-ms (parse-ms (get context (throttle-key attr-prefix event-name)))]
+        debounce-ms (parse-ms context (debounce-key attr-prefix event-name))
+        throttle-ms (parse-ms context (throttle-key attr-prefix event-name))]
     (when (and debounce-ms throttle-ms)
       (throw (ex-info "Debounce and throttle cannot both be set for one event"
                       {:event-name event-name
