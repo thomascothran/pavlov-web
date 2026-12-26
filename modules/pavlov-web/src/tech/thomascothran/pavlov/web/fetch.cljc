@@ -25,21 +25,50 @@
      (js->clj value :keywordize-keys true)))
 
 #?(:cljs
-   (defn- resolved-response-event
-     [{:keys [request/id response-event-type]} response body]
-     {:type response-event-type
-      :request/id id
-      :status (.-status response)
-      :ok (.-ok response)
-      :headers (headers->map (.-headers response))
-      :body (json->data body)}))
+   (defn- error->data
+     [error]
+     ;; A request can be cancelled with any value, including null.
+     (let [error-name (some-> error .-name)]
+       (cond-> {:message (or (some-> error .-message) (str error))}
+         error-name (assoc :name error-name)))))
 
 #?(:cljs
    (defn- rejected-fetch-event
      [{:keys [request/id error-event-type]} error]
      {:type error-event-type
       :request/id id
-      :error {:message (.-message error)}}))
+      :error (error->data error)}))
+
+#?(:cljs
+   (defn- json-content?
+     [headers]
+     (boolean (re-find #"(?i)^\s*application/([^;\s]+\+)?json\s*(;|$)"
+                       (get headers "content-type" "")))))
+
+#?(:cljs
+   (defn- parse-body
+     [headers text]
+     (cond
+       (= "" text) nil
+       (json-content? headers) (json->data (js/JSON.parse text))
+       :else text)))
+
+#?(:cljs
+   (defn- received-response-event
+     [{:keys [request/id response-event-type] :as event} response text]
+     (let [status (.-status response)
+           headers (headers->map (.-headers response))]
+       (try
+         {:type response-event-type
+          :request/id id
+          :status status
+          :ok (.-ok response)
+          :headers headers
+          :body (parse-body headers text)}
+         (catch :default error
+           (assoc (rejected-fetch-event event error)
+                  :status status
+                  :headers headers))))))
 
 (defn- pending-event
   [{:keys [request/id in-flight-event-type]}]
@@ -51,21 +80,30 @@
      [submit-event! event request-promise]
      (-> request-promise
          (.then (fn [response]
-                  (-> (.json response)
-                      (.then (fn [body]
-                               (submit-event!
-                                (resolved-response-event event response body)))))))
-         (.catch (fn [error]
-                   (submit-event! (rejected-fetch-event event error)))))))
+                  (-> (.text response)
+                      (.then #(received-response-event event response %)))))
+         (.catch #(rejected-fetch-event event %))
+         ;; Last, so that an exception thrown by the program is not reported as
+         ;; a failed request.
+         (.then submit-event!))))
 
 (defn make-fetch-handler
   "Create a browser Fetch handler for `io/make-subscriber!`.
 
    Register under `:pavlov.web.fetch/request`. Receives
    `{:event request-event :on-complete! callback}` and reports a correlated
-   response or error through `callback` as `{:event outcome-event}`. HTTP error
-   statuses are responses; network, synchronous Fetch, and JSON parsing failures
-   are errors. Responses are decoded as JSON.
+   response or error through `callback` as `{:event outcome-event}`.
+
+   Every HTTP reply is a response, with `:status`, `:ok`, `:headers` and
+   `:body`, so check `:ok` before treating the request as successful. The body
+   is parsed if the reply is labelled as JSON, `nil` if it is empty, and
+   otherwise a string.
+
+   An error means that there is no usable reply: the connection failed, the
+   request was cancelled, Fetch threw, or a reply labelled as JSON did not parse.
+   It has `:error {:name ... :message ...}`; the name is `AbortError` for a
+   request cancelled without a reason. A reply that did not parse also has
+   `:status` and `:headers`.
 
    Starts asynchronous work and returns promptly. Pending state is requested by
    `make-fetch-bthread`, not submitted by this handler. The injected `fetch!`

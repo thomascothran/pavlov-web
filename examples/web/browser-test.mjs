@@ -184,6 +184,18 @@ for (const { name, suffix } of compilers) {
         );
       }));
 
+    test("a form the server rejects is not shown as saved", () =>
+      withPage(`/sign-up${suffix}`, async (page) => {
+        await page.setRequestInterception(true);
+        page.on("request", (request) =>
+          request.url().endsWith("/sign-up/submissions")
+            ? request.respond({ status: 500, contentType: "application/json", body: '{"message":"Oops"}' })
+            : request.continue(),
+        );
+        await page.click("#sign-up-button");
+        await waitForText(page, "#sign-up-status", "Could not sign up.");
+      }));
+
     test("a failed DOM op does not stop later ones", () =>
       openGame(suffix, async (page) => {
         const deliver = (message) =>

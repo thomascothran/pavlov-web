@@ -46,11 +46,11 @@ exception is broken JSON.
 `:error` has `:name` as well as `:message`, so that a cancelled request can be
 recognised.
 
-- [ ] Test each row of the table with real `Response` objects.
-- [ ] Test: a cancelled request has `:name "AbortError"`.
-- [ ] Fix `web/fetch.cljc`.
-- [ ] Update the docstrings and the fetch section of the module README.
-- [ ] Make the sign-up example check `:ok`. It treats every response as saved.
+- [x] Test each row of the table with real `Response` objects.
+- [x] Test: a cancelled request has `:name "AbortError"`.
+- [x] Fix `web/fetch.cljc`.
+- [x] Update the docstrings and the fetch section of the module README.
+- [x] Make the sign-up example check `:ok`. It treats every response as saved.
 
 ### 17. Input arrives late or not at all
 

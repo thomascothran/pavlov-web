@@ -36,9 +36,20 @@ starts Fetch and reports response/error events to its originating program. The
 handler does not submit pending events itself. Pending state participates in
 normal event selection; it can still be blocked by another bthread.
 
-Responses contain `:request/id`, `:status`, `:ok`, `:headers`, and a JSON-decoded
-`:body`. HTTP error statuses remain response events. Network failures,
-synchronous Fetch exceptions, and JSON parsing failures become error events.
+Every HTTP reply is a response event, including a 500 with an HTML page, so
+check `:ok` before treating a request as successful:
+
+| Reply | Event | Contents, besides `:request/id` |
+| --- | --- | --- |
+| JSON | response | `:status`, `:ok`, `:headers`, and the parsed `:body` |
+| Other text, such as HTML | response | the same, but `:body` is a string |
+| Empty, such as a 204 | response | the same, but `:body` is `nil` |
+| Labelled as JSON, but does not parse | error | `:error`, `:status`, `:headers` |
+| None: no connection, or cancelled | error | `:error` |
+
+`:error` has a `:name` and a `:message`. The name is `"AbortError"` when a
+request is cancelled with `AbortController` and no reason is given.
+
 Fetch options pass through unchanged: use native JavaScript options with browser
 Fetch. Cancellation, retries, and late-completion handling remain caller-owned.
 
