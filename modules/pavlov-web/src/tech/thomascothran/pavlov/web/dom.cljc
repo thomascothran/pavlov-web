@@ -66,29 +66,42 @@
               k))
           (keys incoming-event))))
 
-(defn- built-in-raw-dom-event-types
-  []
-  (into #{} (map (comp keyword #(str "dom/" %))) (keys built-in-default-translators)))
-
 (defn make-dom-event-redirect-bthread
-  []
-  (let [dom-event-types (built-in-raw-dom-event-types)]
-    (b/step (fn [_state incoming-event]
-              (let [dom-event-type (some-> incoming-event event/type)
-                    raw-dom-event? (contains? dom-event-types dom-event-type)
-                    pavlov-on-key (when raw-dom-event?
-                                    (copied-on-key incoming-event dom-event-type))
-                    pavlov-event-type (when pavlov-on-key
-                                        (get incoming-event pavlov-on-key))]
-                [::dom-event-redirect
-                 (if (and incoming-event
-                          raw-dom-event?
-                          pavlov-event-type)
-                   {:wait-on dom-event-types
-                    :request #{(assoc incoming-event
-                                      :type
-                                      pavlov-event-type)}}
-                   {:wait-on dom-event-types})])))))
+  "Request the event named by an element's `pavlov-on-<event>` attribute when the
+  raw `:dom/<event>` event occurs, with the same contents.
+
+  `event-names` are the DOM events to redirect, as strings. They default to the
+  events with a built-in translator. To add others, pass the same names here and
+  as `:events` to `attach-dom-events!`, which also needs a translator for each:
+
+  ```clojure
+  (def event-names (conj (:events default-dom-opts) \"pointerdown\"))
+
+  (make-dom-event-redirect-bthread event-names)
+  (attach-dom-events! {:events event-names
+                       :translators {\"pointerdown\" translate-pointerdown}
+                       :submit! submit!})
+  ```"
+  ([]
+   (make-dom-event-redirect-bthread (keys built-in-default-translators)))
+  ([event-names]
+   (let [dom-event-types (into #{} (map #(keyword "dom" %)) event-names)]
+     (b/step (fn [_state incoming-event]
+               (let [dom-event-type (some-> incoming-event event/type)
+                     raw-dom-event? (contains? dom-event-types dom-event-type)
+                     pavlov-on-key (when raw-dom-event?
+                                     (copied-on-key incoming-event dom-event-type))
+                     pavlov-event-type (when pavlov-on-key
+                                         (get incoming-event pavlov-on-key))]
+                 [::dom-event-redirect
+                  (if (and incoming-event
+                           raw-dom-event?
+                           pavlov-event-type)
+                    {:wait-on dom-event-types
+                     :request #{(assoc incoming-event
+                                       :type
+                                       pavlov-event-type)}}
+                    {:wait-on dom-event-types})]))))))
 
 (defn- attr-name-for-event
   [attr-prefix event-name]

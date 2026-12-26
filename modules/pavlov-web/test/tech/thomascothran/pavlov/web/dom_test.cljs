@@ -369,6 +369,25 @@
     (is (= {:wait-on dom-event-types}
            (b/notify! bthread event-with-only-different-key)))))
 
+(deftest custom-dom-events-are-redirected-when-the-bthread-knows-them
+  (let [window (.-window (JSDOM. (str "<button id=\"b\" pavlov-on-pointerdown=\":task/pressed\""
+                                      " pavlov-on-click=\":task/clicked\"></button>")))
+        document (.-document window)
+        button (.querySelector document "#b")
+        event-names (conj (:events dom/default-dom-opts) "pointerdown")
+        bthread (dom/make-dom-event-redirect-bthread event-names)
+        !requested (atom [])]
+    (b/notify! bthread nil)
+    (dom/attach-dom-events! {:root document
+                             :events event-names
+                             :translators {"pointerdown" (get dom/built-in-default-translators "click")}
+                             :submit! (fn [event]
+                                        (swap! !requested into
+                                               (map :type (:request (b/notify! bthread event)))))})
+    (.dispatchEvent button (new (.-Event window) "pointerdown" #js {:bubbles true}))
+    (.click button)
+    (is (= [:task/pressed :task/clicked] @!requested))))
+
 (deftest attach-dom-events-delegates-configured-click-through-resolve-translator-and-submit
   (let [dom (JSDOM. "<div id=\"root\"><button id=\"save\">Save</button></div>")
         document (-> dom (.-window) (.-document))
