@@ -89,6 +89,14 @@ Steps without a decision here have only the suggestions in the assessment.
       `make-dom-event-redirect-bthread` takes the names to redirect.
 - [x] **Step 4:** fix the example's duplicate runtimes (19).
 - [ ] **Step 5:** work through the smaller issues (20).
+  - [x] Vary reconnect delays, and accept a full WebSocket `:url`.
+  - [x] Report DOM ops of an unknown kind.
+  - [x] Warn about invalid debounce and throttle delays. Report `:composing?`
+        with key presses.
+  - [x] Stop using deprecated core functions, and delete unused files.
+  - [ ] Send form field names the same way from both compilers.
+  - [ ] Make EDN the default codec.
+  - [ ] Decide whether DOM ops and sends should move out of bthreads.
 - [ ] **Step 6:** design the larger features: a server runtime for many clients,
       connection security, and recovery after a reconnect. Discuss each before
       writing code.

@@ -109,17 +109,11 @@
 </div>
 
 <h3 id="f20">20. Smaller issues</h3>
+<p>Seven of these are fixed, in commits <code>5e881db</code>, <code>3e5960c</code>, <code>337a286</code> and <code>cf86c9b</code>. These are left:</p>
 <ul>
-  <li>Reconnect delays have no random variation, so all clients retry at the same moments after an outage.</li>
-  <li><code>:ws-path</code> supports only the page's own host.</li>
-  <li>A non-numeric debounce value such as <code>"abc"</code> becomes <code>NaN</code>, which means no delay, with no warning.</li>
-  <li>Unknown DOM op kinds are ignored without warning, so typos are hard to find.</li>
-  <li>Keydown events omit <code>isComposing</code>, so Enter pressed during Japanese or Chinese text entry looks like a normal Enter.</li>
   <li>The codec defaults to <code>identity</code>, which cannot send Clojure data. EDN would be a better default.</li>
-  <li>Over the socket, ClojureScript sends form field names as strings (<code>"email"</code>) and Squint sends them as keywords (<code>:email</code>).</li>
+  <li>Over the socket, ClojureScript sends form field names as strings (<code>"email"</code>) and Squint sends them as keywords (<code>:email</code>). A name with a space, such as <code>first name</code>, becomes invalid EDN under Squint, and the server cannot read the message.</li>
   <li>DOM ops and sends still run inside bthreads, although core documents that step functions should have no side effects. This was kept so that programs do not have to change their setup. Model checking such a program in ClojureScript would perform real DOM writes.</li>
-  <li>The library uses <code>b/on</code> and <code>b/on-any</code>, which core has deprecated. Each use adds a compiler warning.</li>
-  <li><code>game_of_life/shell.html</code> is no longer used by any code, and <code>web.cljc</code> is an empty namespace.</li>
 </ul>
 
 <h2 id="performance">Performance</h2>
