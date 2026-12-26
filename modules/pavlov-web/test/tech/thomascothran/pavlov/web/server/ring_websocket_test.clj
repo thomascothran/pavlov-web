@@ -128,6 +128,39 @@
            @!submitted-events)
         "transport heartbeats should be consumed below app-level event semantics")))
 
+(defn- receive
+  "Deliver `event` to an adapter made with `opts`. Return what it submitted,
+  sent and reported as errors."
+  [opts event]
+  (let [!submitted (atom [])
+        !sent (atom [])
+        !errors (atom [])
+        {:keys [listener]} (ring-websocket/make-ring-websocket-adapter
+                            (merge {:submit-event! #(swap! !submitted conj %)
+                                    :send-websocket! #(swap! !sent conj [%1 %2])
+                                    :on-error! #(swap! !errors conj [%1 (ex-message %2)])
+                                    :encode (fn [event] [:encoded event])}
+                                   opts))]
+    ((:on-message listener) :socket event)
+    {:submitted @!submitted :sent @!sent :errors @!errors}))
+
+(deftest ring-adapter-answers-heartbeats
+  (doseq [type [:pavlov.web.server/heartbeat
+                ;; Squint has no keywords, so its clients send strings.
+                "pavlov.web.server/heartbeat"]]
+    (is (= {:submitted []
+            :sent [[:socket [:encoded {:type :pavlov.web.server/heartbeat}]]]
+            :errors []}
+           (receive {} {:type type})))))
+
+(deftest ring-adapter-answers-only-heartbeats
+  (is (= [] (:sent (receive {} {:type :task/create})))))
+
+(deftest ring-adapter-reports-a-failed-heartbeat-answer
+  (is (= {:submitted [] :sent [] :errors [[:socket "closed"]]}
+         (receive {:send-websocket! (fn [_ _] (throw (ex-info "closed" {})))}
+                  {:type :pavlov.web.server/heartbeat}))))
+
 (deftest make-ring-websocket-adapter-on-close-submits-disconnected-and-clears-captured-websocket
   (let [fake-websocket-handle {:websocket/id "fake-ws"}
         outbound-payload {:wire/event {:type :task.command/create

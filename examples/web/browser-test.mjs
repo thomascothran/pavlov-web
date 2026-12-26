@@ -78,13 +78,19 @@ function recordSockets() {
   });
 }
 
-async function withPage(pathname, run) {
+// The pages send a heartbeat every 20 seconds, too slow to wait for.
+function speedUpHeartbeats() {
+  const setRealInterval = window.setInterval.bind(window);
+  window.setInterval = (callback, ms) => setRealInterval(callback, ms === 20_000 ? 500 : ms);
+}
+
+async function withPage(pathname, run, ...scripts) {
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage();
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    await page.evaluateOnNewDocument(recordSockets);
+    for (const script of [recordSockets, ...scripts]) await page.evaluateOnNewDocument(script);
     await page.goto(baseUrl + pathname, { waitUntil: "domcontentloaded" });
     await run(page);
     assert.deepEqual(pageErrors, []);
@@ -163,6 +169,23 @@ for (const { name, suffix } of compilers) {
         await click(page, "#browser-only-initialize-button");
         await waitForText(page, "#browser-only-initialize-button", "initialized");
       }));
+
+    test("a page reconnects only when the server goes silent", () =>
+      withPage(
+        `/browser-only${suffix}`,
+        async (page) => {
+          await waitForConnection(page);
+          await sleep(2_000);
+          assert.equal(await page.evaluate(() => window.appSockets.length), 1);
+          // The socket stays open, but nothing arrives any more.
+          await page.evaluate(() => {
+            window.appSockets[0].onmessage = null;
+          });
+          await page.waitForFunction(() => window.appSockets.length === 2, { timeout: 5_000 });
+          await waitForConnection(page);
+        },
+        speedUpHeartbeats,
+      ));
 
     test("a cell click reaches every visitor", () =>
       openGame(suffix, (page) =>

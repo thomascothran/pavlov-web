@@ -5,9 +5,10 @@
 (def heartbeat-type :pavlov.web.server/heartbeat)
 
 (defn heartbeat?
+  "True if `event` is a heartbeat from the other end of a connection. Squint has
+  no keywords, so its clients send the type as a string."
   [event]
-  (= heartbeat-type (or (:type event)
-                        (some-> event event/type))))
+  (= heartbeat-type (keyword (:type event))))
 
 (def ^:private idle-bid
   {:wait-on #{:pavlov.web.server/connected

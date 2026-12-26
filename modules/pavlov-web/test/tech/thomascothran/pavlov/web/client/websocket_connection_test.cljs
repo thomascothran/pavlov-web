@@ -686,6 +686,79 @@
     (is (= 250 (:delay-ms (last @!timeouts)))
         "a successful connection should start the delays again")))
 
+(defn- make-heartbeat-connection!
+  "Also return `:end-interval!`, which ends the newest heartbeat interval unless
+  it was cleared, and `:!sent`, the payloads sent by every socket."
+  []
+  (let [!intervals (atom [])
+        !cleared (atom #{})
+        !sent (atom [])
+        connection (make-connection-with-fake-sockets!
+                    {:heartbeat-interval-ms 10
+                     :set-interval! (fn [callback _interval-ms]
+                                      (swap! !intervals conj callback)
+                                      (count @!intervals))
+                     :clear-interval! #(swap! !cleared conj %)})]
+    (assoc connection
+           :!sent !sent
+           :end-interval! (fn []
+                            (when-not (contains? @!cleared (count @!intervals))
+                              ((last @!intervals))))
+           :open! (fn []
+                    (let [socket (last @(:!sockets connection))]
+                      (set! (.-send socket) #(swap! !sent conj %))
+                      (open-socket! socket))))))
+
+(def heartbeat-event {:type server/heartbeat-type})
+
+(deftest a-silent-heartbeat-interval-disconnects-and-reconnects
+  (let [{:keys [start! open! end-interval! !sockets !timeouts !submitted-events !sent]}
+        (make-heartbeat-connection!)]
+    (start!)
+    (open!)
+    (end-interval!)
+    (is (= [heartbeat-event] @!sent))
+    (is (= [{:type :pavlov.web.server/connected}] @!submitted-events)
+        "the server has had no heartbeat to answer yet")
+
+    (end-interval!)
+    (is (= [heartbeat-event] @!sent))
+    (is (= 1 (.-closeCalls (first @!sockets))))
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/disconnected}]
+           @!submitted-events))
+    (is (= [250] (mapv :delay-ms @!timeouts)))
+    (end-interval!)
+    (is (= 1 (count @!timeouts))
+        "heartbeats stop until the next connection")
+
+    ((:callback (last @!timeouts)))
+    (open!)
+    (end-interval!)
+    (is (= [heartbeat-event heartbeat-event] @!sent)
+        "the new connection starts afresh")
+    (is (= :pavlov.web.server/connected (:type (last @!submitted-events))))))
+
+(deftest any-message-from-the-server-keeps-the-connection
+  (let [{:keys [start! open! end-interval! !sockets !submitted-events !sent]}
+        (make-heartbeat-connection!)]
+    (start!)
+    (open!)
+    (end-interval!)
+    (.onmessage (first @!sockets) #js {:data heartbeat-event})
+    (end-interval!)
+    (.onmessage (first @!sockets) #js {:data {:type :task/created}})
+    (end-interval!)
+    (is (= 3 (count @!sent)))
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/event-received
+             :event {:type :task/created}}]
+           @!submitted-events)
+        "heartbeats are not reported to the program")
+    (end-interval!)
+    (is (= :pavlov.web.server/disconnected (:type (last @!submitted-events)))
+        "one message counts for one interval only")))
+
 (defn- make-page-connection! []
   (let [!hide (atom nil)
         !show (atom nil)]

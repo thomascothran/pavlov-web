@@ -78,9 +78,12 @@ or submit late would turn a double click into two actions.
 
 ## Later steps
 
-These have no decisions yet, only the suggestions in the assessment.
+Steps without a decision here have only the suggestions in the assessment.
 
-- [ ] **Step 2:** detect dead connections (18).
+- [x] **Step 2:** detect dead connections (18). **Decision:** the Ring adapter
+      answers heartbeats. If nothing arrives from the server between two
+      heartbeats, the browser disconnects and reconnects. Heartbeats stay off
+      unless `:heartbeat-interval-ms` is set.
 - [ ] **Step 3:** finish the DOM event API: removable listeners (15) and custom
       events (16).
 - [ ] **Step 4:** fix the example's duplicate runtimes (19).

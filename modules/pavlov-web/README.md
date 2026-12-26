@@ -102,6 +102,22 @@ To keep events while offline, see `make-forward-events-bthread` in the
 **Migration:** sends used to be blocked while disconnected. They now fail with
 the reason `:disconnected`.
 
+## Detecting dead connections
+
+When a network drops, the browser can keep a WebSocket open for minutes without
+noticing. To find out sooner, pass `:heartbeat-interval-ms` to
+`make-browser-websocket-connection!`. It is off by default.
+
+The browser then sends a heartbeat each interval, and the server answers it. If
+nothing at all arrives before the next heartbeat is due, the browser closes the
+connection, the program gets `:pavlov.web.server/disconnected`, and reconnecting
+starts as usual. With an interval of 20 seconds, a dead connection is noticed
+within about 40.
+
+`make-ring-websocket-adapter` answers heartbeats. A server that does not use it
+must answer each `{:type :pavlov.web.server/heartbeat}` with the same event.
+Otherwise a quiet page keeps reconnecting. Programs do not see heartbeats.
+
 ## Logging messages
 
 The library prints warnings and errors to the console, but not messages, because

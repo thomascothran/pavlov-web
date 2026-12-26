@@ -17,7 +17,7 @@
 
 (defn- submit-received! [submit-event! decode raw-payload]
   (let [event (decode raw-payload)]
-    (when-not (= server/heartbeat-type (:type event))
+    (when-not (server/heartbeat? event)
       (submit-event! {:type :pavlov.web.server/event-received
                       :event event}))))
 
@@ -47,6 +47,8 @@
     browser websocket, defaulting to `js/WebSocket`.
   - `:encode` outbound payload encoder stored on the returned transport map.
   - `:decode` inbound payload decoder stored on the returned transport map.
+  - `:on-message!` function of no arguments, called for each message that
+    arrives, including heartbeats, which are not submitted as events.
 
   The returned map provides `:connect!`, `:send!`, `:close!`, `:encode`, and
   `:decode`. `:connect!` creates the websocket and wires its open, message, and
@@ -60,10 +62,11 @@
       :protocols #js [\"pavlov\"]
       :encode js/JSON.stringify
       :decode js/JSON.parse})`"
-  [{:keys [url protocols websocket !websocket submit-event! websocket-factory encode decode]
+  [{:keys [url protocols websocket !websocket submit-event! on-message! websocket-factory encode decode]
        :or {encode identity
             decode identity
             submit-event! (fn [_] nil)
+            on-message! (fn [] nil)
             websocket-factory default-websocket-factory}}]
   (let [!socket (or !websocket (atom websocket))
         !generation (atom 0)
@@ -100,6 +103,7 @@
                       (set! (.-onmessage socket)
                             (fn [event]
                               (when (current-generation?)
+                                (on-message!)
                                 (submit-received! submit-event! decode (.-data event)))))
                       (set! (.-onerror socket)
                             (fn [event]

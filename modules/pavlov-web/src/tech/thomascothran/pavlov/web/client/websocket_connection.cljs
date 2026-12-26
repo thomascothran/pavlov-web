@@ -33,27 +33,40 @@
   "Creates heartbeat controls for a single browser websocket connection.
 
   The manager starts heartbeat sends only after the transport reports a connected
-  lifecycle event. Heartbeats are reserved bridge payloads and are intentionally
-  contained here so browser liveness policy stays outside the shared bridge and
-  raw websocket transport."
+  lifecycle event. A dropped network does not close the socket, so if nothing has
+  arrived by the end of an interval that began with a heartbeat, the manager
+  closes the transport, which reports the disconnection.
+
+  Heartbeats are reserved bridge payloads and are intentionally contained here so
+  browser liveness policy stays outside the shared bridge and raw websocket
+  transport."
   [{:keys [encode heartbeat-interval-ms set-interval! clear-interval!]}
    !transport]
   (let [!interval-id (atom nil)
+        !heard? (atom false)
         clear! (fn []
-                 (clear-timer! !interval-id clear-interval!))]
+                 (clear-timer! !interval-id clear-interval!))
+        send-heartbeat! (fn [transport]
+                          (try
+                            (let [encode! (or (:encode transport) encode identity)]
+                              ((:send! transport)
+                               (encode! {:type server/heartbeat-type})))
+                            (catch :default _ nil)))]
     {:clear! clear!
+     :heard! (fn [] (reset! !heard? true))
      :start! (fn []
                (when (and heartbeat-interval-ms
                           (nil? @!interval-id))
+                 ;; Opening the connection counts as hearing from the server.
+                 (reset! !heard? true)
                  (reset! !interval-id
                          (set-interval!
                           (fn []
-                            (try
-                              (let [transport @!transport
-                                    encode! (or (:encode transport) encode identity)]
-                                ((:send! transport)
-                                 (encode! {:type server/heartbeat-type})))
-                              (catch :default _ nil)))
+                            (let [transport @!transport]
+                              (if @!heard?
+                                (do (reset! !heard? false)
+                                    (send-heartbeat! transport))
+                                ((:close! transport)))))
                           heartbeat-interval-ms))))}))
 
 (defn- reconnect-delay-ms
@@ -128,8 +141,12 @@
   - `:make-transport`, `:encode`, and `:decode` configure the underlying browser
     websocket transport. An omitted or nil codec leaves the transport's own
     default in place, which passes payloads through unchanged.
-  - `:reconnect-delays-ms` and `:heartbeat-interval-ms` configure connection
-    policy.
+  - `:reconnect-delays-ms` configures the waits between attempts to reconnect.
+  - `:heartbeat-interval-ms` turns on detection of dead connections; it is off by
+    default. The browser sends a heartbeat each interval. If nothing arrives from
+    the server before the next one is due, it disconnects and reconnects. The
+    server must answer heartbeats, as `make-ring-websocket-adapter` does;
+    otherwise a quiet connection is taken for a dead one.
   - timer, `:add-pagehide-listener!`, and `:add-pageshow-listener!` functions are
     injectable for deterministic runtimes and tests.
 
@@ -203,7 +220,8 @@
         transport (make-transport (cond-> {:url (websocket-url ws-path)
                                            :ws-path ws-path
                                            :submit! managed-submit!
-                                           :submit-event! managed-submit!}
+                                           :submit-event! managed-submit!
+                                           :on-message! (:heard! heartbeat)}
                                     encode (assoc :encode encode)
                                     decode (assoc :decode decode)))]
     (reset! !transport transport)
