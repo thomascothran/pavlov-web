@@ -41,13 +41,15 @@
   ([] (make-dom-op-bthread #?(:cljs #(.querySelectorAll js/document %)
                               :clj (constantly nil))))
   ([query-selector]
-   (b/on-any dom-op-event-types
-             (fn [event]
-               (let [failures (dom-op/-run-ops! query-selector event)]
-                 (when (seq failures)
-                   {:request #{{:type :pavlov.web.dom/op-failed
-                                :failures failures}}
-                    :block dom-op-event-types}))))))
+   (b/step
+    (fn [_state event]
+      (let [failures (when event
+                       (dom-op/-run-ops! query-selector event))]
+        [nil (cond-> {:wait-on dom-op-event-types}
+               (seq failures)
+               (assoc :request #{{:type :pavlov.web.dom/op-failed
+                                  :failures failures}}
+                      :block dom-op-event-types))])))))
 
 (defn- copied-on-key
   "Find the copied `pavlov-on-*` attribute key that corresponds to a raw

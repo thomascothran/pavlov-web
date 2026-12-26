@@ -280,10 +280,12 @@
          (with-runtime-dom
            (fn [_document _window]
              (let [!events (atom [])
-                   page-bthread (b/on-any #{:runtime-test/page-input}
-                                          (fn [event]
-                                            {:request #{{:type :runtime-test/page-output
-                                                         :source (:source event)}}}))
+                   page-bthread (b/step
+                                 (fn [_state event]
+                                   [nil (cond-> {:wait-on #{:runtime-test/page-input}}
+                                          (= :runtime-test/page-input (:type event))
+                                          (assoc :request #{{:type :runtime-test/page-output
+                                                             :source (:source event)}}))]))
                    program (runtime/make-bridged-program!
                             {:query-selector (fn [_selector]
                                                #js [])

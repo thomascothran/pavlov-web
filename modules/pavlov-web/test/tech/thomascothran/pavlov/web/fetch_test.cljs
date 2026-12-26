@@ -37,8 +37,7 @@
            (b/notify! bthread nil)))
     (is (= {:wait-on #{:pavlov.web.fetch/request}
             :request #{{:type :task-form/submit-pending
-                        :request/id "request-123"}}
-            :block #{}}
+                        :request/id "request-123"}}}
            (b/notify! bthread request-event)))))
 
 (deftest fetch-subscriber-routes-requests-through-io-dispatch
@@ -255,6 +254,11 @@
                      @!events))
               (done))))))
 
+(defn- request-on-submit []
+  (b/step (fn [_ event]
+            [nil (cond-> {:wait-on #{:submit}}
+                   (= :submit event) (assoc :request #{request-event}))])))
+
 (deftest composed-program-selects-pending-before-fetch-outcome
   (async done
          (let [!selected (atom [])
@@ -267,8 +271,7 @@
                                (js/Promise.reject (js/Error. "offline"))))})
                program (bp/make-program!
                         {:fetch-state (fetch/make-fetch-bthread)
-                         :request (b/on :submit
-                                        (fn [_] {:request #{request-event}}))}
+                         :request (request-on-submit)}
                         {:subscribers {:fetch subscriber
                                        :record (fn [event _]
                                                  (swap! !selected conj (event/type event)))}})]
@@ -290,8 +293,7 @@
          (let [!calls (atom [])
                program (bp/make-program!
                         {:fetch-state (fetch/make-fetch-bthread)
-                         :request (b/on :submit
-                                        (fn [_] {:request #{request-event}}))
+                         :request (request-on-submit)
                          :block (b/step (fn [_ _]
                                           [nil {:block #{:pavlov.web.fetch/request}}]))}
                         {:subscribers

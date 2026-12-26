@@ -190,9 +190,11 @@
 
 (defn- make-grid-search-bthread
   []
-  (b/on-any #{:grid/search-input}
-            (fn [event]
-              {:request #{(grid-search-dom-event event)}})))
+  (b/step
+   (fn [_state event]
+     [nil (cond-> {:wait-on #{:grid/search-input}}
+            (= :grid/search-input (:type event))
+            (assoc :request #{(grid-search-dom-event event)}))])))
 
 (defn make-bthreads
   []

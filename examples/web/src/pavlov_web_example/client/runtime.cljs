@@ -107,9 +107,11 @@
                     :dom-event-redirect
                     (dom/make-dom-event-redirect-bthread)
                     :server-event-received
-                    (b/on-any #{:pavlov.web.server/event-received}
-                              (fn [event]
-                                {:request #{(:event event)}}))}
+                    (b/step
+                     (fn [_state event]
+                       [nil (cond-> {:wait-on #{:pavlov.web.server/event-received}}
+                              (= :pavlov.web.server/event-received (:type event))
+                              (assoc :request #{(:event event)}))]))}
              (seq forwarded-events)
              (assoc :forward-events
                     (make-forward-events-bthread forwarded-events

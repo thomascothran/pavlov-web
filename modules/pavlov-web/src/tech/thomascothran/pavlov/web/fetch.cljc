@@ -1,5 +1,6 @@
 (ns tech.thomascothran.pavlov.web.fetch
   (:require [tech.thomascothran.pavlov.bthread :as b]
+            [tech.thomascothran.pavlov.event :as event]
             [tech.thomascothran.pavlov.web.dom.interop :as interop]))
 
 #?(:cljs
@@ -140,6 +141,8 @@
    This bthread performs no IO. Register `make-fetch-handler` with
    `io/make-subscriber!` to execute requests and report outcomes."
   []
-  (b/on :pavlov.web.fetch/request
-        (fn [event]
-          {:request #{(pending-event event)}})))
+  (b/step
+   (fn [_state request]
+     [nil (cond-> {:wait-on #{:pavlov.web.fetch/request}}
+            (and request (= :pavlov.web.fetch/request (event/type request)))
+            (assoc :request #{(pending-event request)}))])))

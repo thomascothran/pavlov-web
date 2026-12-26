@@ -19,14 +19,15 @@
 
 (defn make-bthreads []
   {:initialize-clicked->send-event
-   (b/on-any #{:browser-only/initialize-clicked
-               :pavlov.web.server/event-received}
-             (fn [event]
-               ;; Squint has no keywords, so its clients send strings.
-               (when (= :browser-only/initialize-clicked
-                        (keyword (:type (unwrap-server-event event))))
-                 {:request #{{:type :pavlov.web.server/send-event
-                              :event initialize-button-text-event}}})))} )
+   (b/step
+    (fn [_state event]
+      [nil (cond-> {:wait-on #{:browser-only/initialize-clicked
+                               :pavlov.web.server/event-received}}
+             ;; Squint has no keywords, so its clients send strings.
+             (= :browser-only/initialize-clicked
+                (keyword (:type (unwrap-server-event event))))
+             (assoc :request #{{:type :pavlov.web.server/send-event
+                                :event initialize-button-text-event}}))]))})
 
 (defn handler
   [_request]
