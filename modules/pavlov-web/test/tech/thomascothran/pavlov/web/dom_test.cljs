@@ -146,6 +146,37 @@
     (is (= {:wait-on #{:pavlov.web.dom/op :pavlov.web.dom/ops}}
            (b/notify! bthread (set-status-op "ready"))))))
 
+(defn- failure-messages
+  [ops]
+  (let [document (-> (JSDOM. "<div id=\"status\"></div><template id=\"t\"><p></p></template>")
+                     (.-window)
+                     (.-document))
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))]
+    (b/notify! bthread nil)
+    (->> (b/notify! bthread {:type :pavlov.web.dom/ops :ops ops})
+         :request
+         first
+         :failures
+         (mapv #(get-in % [:error :message])))))
+
+(deftest mistyped-dom-ops-are-reported
+  (let [fragment {:kind :instantiate-fragment
+                  :source {:kind :template :selector "#t"}
+                  :attach {:selector "#status"}}]
+    (doseq [[expected op] [[#"Unknown DOM op kind.*sett" {:selector "#status" :kind :sett}]
+                           [#"Unknown DOM op kind.*sett" {:selector "#missing" :kind :sett}]
+                           [#"Unknown DOM op kind.*nil" {:selector "#status"}]
+                           [#"Unknown fragment source kind.*tempalte"
+                            (assoc-in fragment [:source :kind] :tempalte)]
+                           [#"Unknown attach position.*apend"
+                            (assoc-in fragment [:attach :position] :apend)]
+                           [#"Unknown DOM op kind.*sett"
+                            (assoc fragment :mutations [{:local-selector "p" :kind :sett}])]]]
+      (let [messages (failure-messages [op])]
+        (is (= 1 (count messages)) (pr-str op))
+        (is (re-find expected (str (first messages))))))
+    (is (= [] (failure-messages [fragment])))))
+
 (deftest failed-dom-op-is-reported-before-later-ops-and-does-not-stop-them
   (async done
          (let [document (status-document)
