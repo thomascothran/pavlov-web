@@ -158,6 +158,40 @@
                      (reset! !bridge nil)
                      (reset! !client-id nil))))
 
+(defn- parse-coord
+  "Return `s` as a board coordinate, or nil if it is not on the board."
+  [s size]
+  (when-let [n (and (string? s) (parse-long s))]
+    (when (< -1 n size)
+      (str n))))
+
+(defn client-event->event
+  "Build the event that a client message may cause, or return nil.
+
+  A client can send anything, whatever the page's own code does, and every
+  visitor shares this program. So the message is only data: the server names the
+  events it accepts, and copies and checks each field it needs."
+  [client-event]
+  (when (map? client-event)
+    (let [{:keys [type pavlov-row pavlov-col]} client-event
+          ;; Squint has no keywords, so its clients send strings.
+          type (keyword type)]
+      (case type
+        :game-of-life/cell-clicked
+        (let [row (parse-coord pavlov-row config/board-height)
+              col (parse-coord pavlov-col config/board-width)]
+          (when (and row col)
+            {:type type
+             :pavlov-row row
+             :pavlov-col col}))
+
+        (:game-of-life/start-clicked
+         :game-of-life/pause-clicked
+         :game-of-life/reset-clicked)
+        {:type type}
+
+        nil))))
+
 (defn- make-submit-event!
   [{:keys [!bridge !client-id !clients program]}]
   (fn [event]
@@ -175,12 +209,14 @@
           (warn "connected without client-id"))
 
         :pavlov.web.server/event-received
-        (let [semantic-event (cond-> (:event event)
-                               client-id (assoc :client-id client-id))]
-          (log "on-message client-id=" client-id
-               " event-type=" (:type semantic-event)
-               " payload=" (pr-str (:event event)))
-          (bp/submit-event! program semantic-event))
+        (if-let [semantic-event (client-event->event (:event event))]
+          (do
+            (log "on-message client-id=" client-id
+                 " event-type=" (:type semantic-event))
+            (bp/submit-event! program
+                              (cond-> semantic-event
+                                client-id (assoc :client-id client-id))))
+          (warn "ignored message client-id=" client-id))
 
         :pavlov.web.server/disconnected
         (if client-id
@@ -194,12 +230,20 @@
 
         nil))))
 
+(defn- request->runtime-opts
+  [request]
+  (assoc (select-keys request [runtime-id-key start-clock?-key])
+         ::send-websocket! ring.websocket/send))
+
+(defn- request->runtime
+  [request]
+  (ensure-runtime! (request->runtime-opts request)))
+
 (defn handler
   [request]
   (let [send-websocket! ring.websocket/send
-        runtime-opts (assoc (select-keys request [runtime-id-key start-clock?-key])
-                            ::send-websocket! send-websocket!)
-        {:keys [!clients program]} (ensure-runtime! runtime-opts)
+        runtime-opts (request->runtime-opts request)
+        {:keys [!clients program]} (request->runtime request)
         !client-id (atom nil)
         !bridge (atom nil)
         submit-event! (make-submit-event! {:!bridge !bridge

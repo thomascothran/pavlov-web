@@ -16,7 +16,7 @@ Compose the pending-state bthread with a Fetch handler registered through
    {:subscribers
     {:http (io/make-subscriber!
             {:pavlov.web.fetch/request
-             (fetch/make-fetch-handler js/fetch)})}}))
+             (fetch/make-fetch-handler js/globalThis.fetch)})}}))
 
 (bp/submit-event! program
                   {:type :pavlov.web.fetch/request
@@ -27,6 +27,9 @@ Compose the pending-state bthread with a Fetch handler registered through
                    :response-event-type :tasks/loaded
                    :error-event-type :tasks/load-failed})
 ```
+
+Use `js/globalThis.fetch` rather than `js/fetch`. Squint compiles `js/fetch` to
+`fetch`, which here is the namespace alias.
 
 The bthread requests correlated pending state but performs no IO. The subscriber
 starts Fetch and reports response/error events to its originating program. The
@@ -44,6 +47,74 @@ old submit/Fetch constructor arguments and register the IO handler separately. `
 explicit-submit subscriber contract, including directly submitted pending state.
 Do not install both the legacy subscriber and the new IO path for the same
 requests, or pair the legacy subscriber with the pending-state bthread.
+
+## Sending events to the server
+
+Request `:pavlov.web.server/send-event` to send an event. The library does not
+keep or retry events that cannot be sent. The bthread that requests the send
+decides what follows, by naming an event type for the failure:
+
+```clojure
+(b/bids
+ [{:wait-on #{:task/save-clicked}}
+  {:request #{{:type :pavlov.web.server/send-event
+               :event {:type :task/create :id 1}
+               :on-error-event-type :task/not-sent}}}
+  {:wait-on #{:task/not-sent}}
+  {:request #{{:type :task/show-offline-message}}}])
+```
+
+The failure event contains the event that was not sent:
+
+```clojure
+{:type :task/not-sent
+ :event {:type :task/create :id 1}
+ :reason :disconnected}
+```
+
+`:reason` says what went wrong:
+
+| Reason | Meaning |
+| --- | --- |
+| `:disconnected` | There was no connection. |
+| `:send-error` | The socket did not accept the event. |
+| `:encode-error` | The event could not be encoded, so trying again will not help. |
+
+The last two include `:error {:message "..."}`. This works the same in the
+browser and on the server. Without `:on-error-event-type`, a failed send only
+prints a warning. No failure event does not mean that the server received the
+event; for that, have the server reply.
+
+To keep events while offline, see `make-forward-events-bthread` in the
+[example app](../../examples/web/src/pavlov_web_example/client/runtime.cljs).
+
+**Migration:** sends used to be blocked while disconnected. They now fail with
+the reason `:disconnected`.
+
+## Logging messages
+
+The library prints warnings and errors to the console, but not messages, because
+they can contain anything a user typed. Messages to and from the server are
+ordinary events, so add a subscriber to log them:
+
+```clojure
+(defn log-server-messages
+  [event _program]
+  (case (:type event)
+    :pavlov.web.server/send-event
+    (js/console.log "sending" (str (:type (:event event))))
+
+    :pavlov.web.server/event-received
+    (js/console.log "received" (str (:type (:event event))))
+
+    nil))
+
+(bp/make-program! bthreads
+                  {:subscribers {:log log-server-messages}})
+```
+
+This prints only event types. Log the whole event with `(pr-str event)` while
+debugging, but not in production.
 
 ## Experimental Squint support
 

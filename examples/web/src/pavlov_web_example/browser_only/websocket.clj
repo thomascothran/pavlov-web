@@ -22,8 +22,9 @@
    (b/on-any #{:browser-only/initialize-clicked
                :pavlov.web.server/event-received}
              (fn [event]
+               ;; Squint has no keywords, so its clients send strings.
                (when (= :browser-only/initialize-clicked
-                        (:type (unwrap-server-event event)))
+                        (keyword (:type (unwrap-server-event event))))
                  {:request #{{:type :pavlov.web.server/send-event
                               :event initialize-button-text-event}}})))} )
 

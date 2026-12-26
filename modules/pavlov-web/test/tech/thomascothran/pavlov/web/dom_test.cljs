@@ -1,5 +1,6 @@
 (ns tech.thomascothran.pavlov.web.dom-test
-  (:require [cljs.test :refer [deftest is]]
+  (:require [cljs.test :refer [async deftest is]]
+            [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.dom :as dom]
             [tech.thomascothran.pavlov.web.dom.interop :as interop]
@@ -61,6 +62,122 @@
                         :member "value"
                         :value "after"})
     (is (= "after" (.-value input)))))
+
+(deftest make-dom-op-bthread-without-arguments-queries-the-global-document
+  (let [document (-> (JSDOM. "<input id=\"search\" value=\"before\">")
+                     (.-window)
+                     (.-document))
+        input (.querySelector document "#search")]
+    (set! js/global.document document)
+    (let [bthread (dom/make-dom-op-bthread)]
+      (b/notify! bthread nil)
+      (b/notify! bthread {:type :pavlov.web.dom/op
+                          :selector "#search"
+                          :kind :set
+                          :member "value"
+                          :value "after"})
+      (is (= "after" (.-value input))))))
+
+(def bad-method-op
+  {:type :pavlov.web.dom/op
+   :selector "#status"
+   :kind :call
+   :member "setAtribute"
+   :args ["class" "ready"]})
+
+(defn- set-status-op [value]
+  {:type :pavlov.web.dom/op
+   :selector "#status"
+   :kind :set
+   :member "textContent"
+   :value value})
+
+(defn- status-document []
+  (-> (JSDOM. "<div id=\"status\">idle</div>")
+      (.-window)
+      (.-document)))
+
+(defn- status-text [document]
+  (.-textContent (.querySelector document "#status")))
+
+(deftest make-dom-op-bthread-reports-failed-ops-and-runs-the-rest-of-the-batch
+  (let [document (status-document)
+        bad-selector-op (assoc (set-status-op "unused") :selector "#1-invalid")
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))
+        _ (b/notify! bthread nil)
+        bid (b/notify! bthread {:type :pavlov.web.dom/ops
+                                :ops [bad-method-op
+                                      bad-selector-op
+                                      (set-status-op "ready")]})
+        failure-event (first (:request bid))]
+    (is (= "ready" (status-text document))
+        "ops after a failed op should still run")
+    (is (= :pavlov.web.dom/op-failed (:type failure-event)))
+    (is (= [bad-method-op bad-selector-op]
+           (mapv :op (:failures failure-event))))
+    (is (every? #(seq (get-in % [:error :message]))
+                (:failures failure-event)))
+    (is (= #{:pavlov.web.dom/op :pavlov.web.dom/ops} (:block bid))
+        "another op should not replace the failure before it is selected")))
+
+(defn- console-lines
+  "Call `f`, and return what it printed with console.log."
+  [f]
+  (let [!lines (atom [])
+        original-log (.-log js/console)]
+    (set! (.-log js/console) (fn [& args]
+                               (swap! !lines conj (apply str args))))
+    (try
+      (f)
+      (finally
+        (set! (.-log js/console) original-log)))
+    @!lines))
+
+(deftest make-dom-op-bthread-does-not-log-ops
+  (let [document (status-document)
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))]
+    (b/notify! bthread nil)
+    (is (= [] (console-lines #(b/notify! bthread (set-status-op "ready")))))))
+
+(deftest make-dom-op-bthread-requests-nothing-when-every-op-succeeds
+  (let [document (status-document)
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))]
+    (b/notify! bthread nil)
+    (is (= {:wait-on #{:pavlov.web.dom/op :pavlov.web.dom/ops}}
+           (b/notify! bthread (set-status-op "ready"))))))
+
+(deftest failed-dom-op-is-reported-before-later-ops-and-does-not-stop-them
+  (async done
+         (let [document (status-document)
+               !selected (atom [])
+               good-op (set-status-op "from bthread")
+               program (bp/make-program!
+                        {:dom-op (dom/make-dom-op-bthread #(.querySelectorAll document %))
+                         ;; Outranks the failure event, so only a block can hold it back.
+                         :other (b/bids [{:wait-on #{:start}}
+                                         {:request #{bad-method-op}}
+                                         {:priority 100
+                                          :request #{good-op}}])}
+                        {:subscribers
+                         {:record (fn [event _]
+                                    (swap! !selected conj (:type event)))}})]
+           (bp/submit-event! program {:type :start})
+           (js/setTimeout
+            (fn []
+              (is (= [:start
+                      :pavlov.web.dom/op
+                      :pavlov.web.dom/op-failed
+                      :pavlov.web.dom/op]
+                     @!selected))
+              (is (= "from bthread" (status-text document)))
+              (bp/submit-event! program (set-status-op "submitted later"))
+              (js/setTimeout
+               (fn []
+                 (is (= "submitted later" (status-text document)))
+                 (bp/stop! program)
+                 (done))
+               20))
+            20))))
 
 (deftest make-dom-op-bthread-calls-dom-method
   (let [document (-> (JSDOM. "<input id=\"search\">")
@@ -579,6 +696,46 @@
              :dom/form {:values {"task" "Buy milk"}}}]
            @!submitted-events))))
 
+(defn- default-prevented-by-event-name
+  "Dispatch click, submit, dragover and drop at an element that opts in to all
+  four, and return whether each had its default action prevented."
+  [prevent-default?]
+  (let [dom (JSDOM. (str "<div id=\"root\">"
+                         "  <form id=\"task-form\""
+                         "        pavlov-on-click=\":task-form/clicked\""
+                         "        pavlov-on-submit=\":task-form/submitted\""
+                         "        pavlov-on-dragover=\":task-form/dragged-over\""
+                         "        pavlov-on-drop=\":task-form/dropped\">"
+                         "  </form>"
+                         "</div>"))
+        window (.-window dom)
+        document (.-document window)
+        form (.querySelector document "#task-form")]
+    (set! js/global.document document)
+    (dom/attach-dom-events! {:root (.querySelector document "#root")
+                             :submit! (fn [_event] nil)
+                             :prevent-default? prevent-default?})
+    (into {}
+          (map (fn [event-name]
+                 (let [event (new (.-MouseEvent window)
+                                  event-name
+                                  #js {:bubbles true
+                                       :cancelable true})]
+                   (define-readonly! event "dataTransfer" (make-drag-data-transfer))
+                   (.dispatchEvent form event)
+                   [event-name (.-defaultPrevented event)])))
+          ["click" "submit" "dragover" "drop"])))
+
+(deftest attach-dom-events-merges-prevent-default-rules-with-the-defaults
+  (is (= {"click" true "submit" true "dragover" true "drop" true}
+         (default-prevented-by-event-name {"click" (constantly true)}))
+      "adding a rule should keep the default submit and drop handling"))
+
+(deftest attach-dom-events-prevent-default-rules-override-the-defaults
+  (is (= {"click" false "submit" false "dragover" true "drop" true}
+         (default-prevented-by-event-name {"submit" (constantly false)}))
+      "a default can still be turned off for one event"))
+
 (deftest attach-dom-events-default-dragover-prevents-default-for-opted-in-drop-targets
   (let [dom (JSDOM. (str "<div id=\"root\">"
                          "  <section id=\"drop-zone\""
@@ -916,6 +1073,85 @@
             :dom/form {:values {"task" "Buy milk"
                                 "priority" "high"}}}
            (submit-translator native-event context)))))
+
+(defn- form-values
+  "The values `event-name` reports for a form with these controls."
+  ([controls-html]
+   (form-values "submit" controls-html))
+  ([event-name controls-html]
+   (let [window (.-window (JSDOM. (str "<form>" controls-html "</form>")))
+         form (.querySelector (.-document window) "form")
+         event (new (.-Event window) event-name)
+         translator (get dom/built-in-default-translators event-name)]
+     (.dispatchEvent form event)
+     (get-in (translator event {:dom/event-name event-name})
+             [:dom/form :values]))))
+
+(deftest form-values-put-every-checkbox-in-a-vector
+  (is (= {"consent" []}
+         (form-values "<input type='checkbox' name='consent' value='yes'>"))
+      "an unticked checkbox has no value")
+  (is (= {"consent" ["yes"]}
+         (form-values "<input type='checkbox' name='consent' value='yes' checked>"))
+      "a lone checkbox has the same shape as a group")
+  (is (= {"tag" ["a" "b"]}
+         (form-values (str "<input type='checkbox' name='tag' value='a' checked>"
+                           "<input type='checkbox' name='tag' value='b' checked>"
+                           "<input type='checkbox' name='tag' value='c'>")))))
+
+(deftest form-values-use-a-vector-when-a-name-can-have-several-values
+  (let [sizes (fn [selected]
+                (str "<select name='size' multiple>"
+                     "<option value='s'>S</option>"
+                     "<option value='m' " selected ">M</option>"
+                     "<option value='l' " selected ">L</option>"
+                     "</select>"))]
+    (is (= {"size" []} (form-values (sizes ""))))
+    (is (= {"size" ["m" "l"]} (form-values (sizes "selected")))))
+  (is (= {"phone" ["555-1" ""]}
+         (form-values (str "<input name='phone' value='555-1'>"
+                           "<input name='phone' value=''>")))))
+
+(deftest form-values-stay-plain-when-a-name-has-one-value
+  (is (= {"plan" "free"}
+         (form-values (str "<input type='radio' name='plan' value='free' checked>"
+                           "<input type='radio' name='plan' value='pro'>")))
+      "radio buttons share a name but only one can be picked")
+  (is (= {}
+         (form-values (str "<input type='radio' name='plan' value='free'>"
+                           "<input type='radio' name='plan' value='pro'>"))))
+  (is (= {"email" "a@b.c" "notes" "hi" "size" "m"}
+         (form-values (str "<input name='email' value='a@b.c'>"
+                           "<textarea name='notes'>hi</textarea>"
+                           "<select name='size'>"
+                           "<option value='s'>S</option>"
+                           "<option value='m' selected>M</option>"
+                           "</select>")))))
+
+(deftest form-values-leave-out-controls-a-browser-would-not-submit
+  (is (= {"email" "a@b.c"}
+         (form-values (str "<input name='email' value='a@b.c'>"
+                           "<input name='off' value='x' disabled>"
+                           "<input type='checkbox' name='off-box' value='x' checked disabled>"
+                           "<fieldset name='group' disabled><input name='inside' value='x'></fieldset>"
+                           "<button type='button' name='helper' value='x'>Help</button>"
+                           "<input type='button' name='helper-2' value='x'>"
+                           "<output name='total'>5</output>"
+                           "<input value='unnamed'>"))))
+  (is (= {"phone" ["555-2"]}
+         (form-values (str "<input name='phone' value='555-1' disabled>"
+                           "<input name='phone' value='555-2'>")))
+      "disabling one of several controls should not change the shape"))
+
+(deftest form-values-keep-file-inputs-as-strings
+  (is (= {"cv" ""}
+         (form-values "<input type='file' name='cv'>"))))
+
+(deftest reset-reports-form-values-in-the-same-shape
+  (is (= {"tag" ["a"]}
+         (form-values "reset"
+                      (str "<input type='checkbox' name='tag' value='a' checked>"
+                           "<button name='intent' value='save'>Save</button>")))))
 
 (deftest default-submit-translator-includes-submitter-identity-without-changing-form-values
   (let [document (-> (JSDOM. (str "<form id=\"task-form\">"

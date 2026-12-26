@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign up</title>
+</head>
+<body data-pavlov-page="sign-up">
+  <main>
+    <h1>Sign up</h1>
+    <form id="sign-up-form" pavlov-on-submit=":sign-up/submitted">
+      <p><label>Email <input id="email" name="email" type="email"></label></p>
+      <p><label><input id="newsletter" name="newsletter" type="checkbox" value="yes"> Send me the newsletter</label></p>
+      <fieldset>
+        <legend>Topics</legend>
+        <label><input id="topic-news" name="topic" type="checkbox" value="news"> News</label>
+        <label><input id="topic-events" name="topic" type="checkbox" value="events"> Events</label>
+        <label><input id="topic-jobs" name="topic" type="checkbox" value="jobs"> Jobs</label>
+      </fieldset>
+      <fieldset>
+        <legend>Plan</legend>
+        <label><input id="plan-free" name="plan" type="radio" value="free"> Free</label>
+        <label><input id="plan-pro" name="plan" type="radio" value="pro"> Pro</label>
+      </fieldset>
+      <button id="sign-up-button" type="submit">Sign up</button>
+    </form>
+    <p id="sign-up-status" role="status"></p>
+  </main>
+  <script src="/js/main.js"></script>
+</body>
+</html>

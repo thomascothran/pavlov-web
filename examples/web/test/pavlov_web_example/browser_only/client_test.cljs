@@ -1,6 +1,7 @@
 (ns pavlov-web-example.browser-only.client-test
   (:require [cljs.test :refer [async deftest is]]
             [pavlov-web-example.browser-only.client :as client]
+            [pavlov-web-example.client.runtime :as runtime]
             [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.web.dom.interop :as interop]
             ["jsdom" :refer [JSDOM]]))
@@ -10,6 +11,17 @@
   (if (zero? n)
     (f)
     (js/setTimeout #(after-ticks (dec n) f) 0)))
+
+(defn- init-without-connection!
+  "Initialize the page without a websocket. A page left behind by a test that
+  connects for real keeps retrying, and can take a later test's fake socket."
+  ([]
+   (init-without-connection! {}))
+  ([opts]
+   (client/init! (merge {:make-connection (fn [_]
+                                            {:start! (fn [] nil)
+                                             :cleanup! (fn [] nil)})}
+                        opts))))
 
 (defn- with-browser-only-dom
   [f]
@@ -108,7 +120,7 @@
              (let [input (.querySelector document "#simple-web-page-input")
                    status (.querySelector document "[data-browser-only-status]")
                    input-event (new (.-Event window) "input" #js {:bubbles true})]
-               (client/init!)
+               (init-without-connection!)
                (set! (.-value input) "hello from pavlov")
                (.dispatchEvent input input-event)
                (after-ticks 4
@@ -124,7 +136,7 @@
                    input (.querySelector document "#simple-web-page-input")
                    status (.querySelector document "[data-browser-only-status]")
                    reset-event (new (.-Event window) "reset" #js {:bubbles true})]
-               (client/init!)
+               (init-without-connection!)
                (set! (.-value input) "hello from pavlov")
                (set! (.-textContent status) "hello from pavlov")
                (.reset form)
@@ -140,7 +152,7 @@
            (fn [document window]
              (let [sort-button (.querySelector document "#sort-latency")
                    click-event (new (.-Event window) "click" #js {:bubbles true})]
-               (client/init!)
+               (init-without-connection!)
                (.dispatchEvent sort-button click-event)
                (after-ticks 4
                             (fn []
@@ -161,7 +173,7 @@
            (fn [document window]
              (let [search-input (.querySelector document "#telemetry-grid-search")
                    input-event (new (.-Event window) "input" #js {:bubbles true})]
-               (client/init!)
+               (init-without-connection!)
                (set! (.-value search-input) "degraded")
                (.dispatchEvent search-input input-event)
                (after-ticks 4
@@ -175,7 +187,7 @@
          (with-browser-only-dom
            (fn [document window]
              (let [sort-button (.querySelector document "#sort-latency")]
-               (client/init!)
+               (init-without-connection!)
                (.dispatchEvent sort-button (new (.-Event window) "click" #js {:bubbles true}))
                (.dispatchEvent sort-button (new (.-Event window) "click" #js {:bubbles true}))
                (after-ticks 4
@@ -196,9 +208,7 @@
            (fn [document window]
              (let [!events (atom [])
                    initialize-button (first (interop/collection-seq (.querySelectorAll document "nav button")))
-                   lifecycle (client/init! {:make-connection (fn [_]
-                                                               {:start! (fn [] nil)
-                                                                :cleanup! (fn [] nil)})})
+                   lifecycle (init-without-connection!)
                    program (:program lifecycle)]
                (bp/subscribe! program
                               ::capture
@@ -209,9 +219,9 @@
                             (fn []
                               (is (some #(= :browser-only/initialize-clicked (:type %))
                                         @!events))
-                              (is (some #(= {:type :pavlov.web.server/send-event
-                                             :event {:type :browser-only/initialize-clicked}}
-                                            (select-keys % [:type :event]))
+                              (is (some #(and (= :pavlov.web.server/send-event (:type %))
+                                              (= :browser-only/initialize-clicked
+                                                 (get-in % [:event :type])))
                                         @!events))
                               (bp/stop! program)
                               (done))))))))
@@ -254,8 +264,9 @@
                                     (onopen))
                                   (after-ticks 6
                                                (fn []
-                                                 (is (= [(pr-str {:type :browser-only/initialize-clicked})]
-                                                        @!sent-payloads)
+                                                 (is (= [:browser-only/initialize-clicked]
+                                                        (mapv (comp :type runtime/decode-event)
+                                                              @!sent-payloads))
                                                      "eligible initialize send should flush after websocket onopen")
                                                  (restore-websocket!)
                                                  (done)))))
@@ -269,8 +280,9 @@
            (with-browser-only-dom
              (fn [document _window]
                (let [initialize-button (first (interop/collection-seq (.querySelectorAll document "nav button")))]
-                 (client/init! {:attach-dom-events! (fn [{:keys [submit!]}]
-                                                     (reset! !submit! submit!))})
+                 (init-without-connection!
+                  {:attach-dom-events! (fn [{:keys [submit!]}]
+                                         (reset! !submit! submit!))})
                  (@!submit! {:type :pavlov.web.server/event-received
                              :event {:type :pavlov.web.dom/op
                                      :selector "nav button"

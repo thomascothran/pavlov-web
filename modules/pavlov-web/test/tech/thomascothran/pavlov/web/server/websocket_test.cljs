@@ -65,6 +65,35 @@
       (is (= ["outbound payload"]
              @!sent-payloads))))
 
+(defn- console-lines
+  "Call `f`, and return what it printed with console.log."
+  [f]
+  (let [!lines (atom [])
+        original-log (.-log js/console)]
+    (set! (.-log js/console) (fn [& args]
+                               (swap! !lines conj (apply str args))))
+    (try
+      (f)
+      (finally
+        (set! (.-log js/console) original-log)))
+    @!lines))
+
+(deftest make-browser-websocket-transport-does-not-log-messages
+  (let [fake-socket (js-obj)
+        _ (aset fake-socket "send" (fn [_payload] nil))
+        transport (websocket/make-browser-websocket-transport
+                   {:url "wss://example.test/ws"
+                    :websocket-factory (fn [_url]
+                                         fake-socket)})]
+    (is (= []
+           (console-lines
+            (fn []
+              ((:connect! transport))
+              (.onopen fake-socket)
+              ((:send! transport) "secret")
+              ((:send! transport) fake-socket "secret")
+              (.onmessage fake-socket #js {:data "secret"})))))))
+
 (deftest make-browser-websocket-transport-close!-closes-current-socket-once
   (let [fake-socket (js-obj)
         !websocket (atom nil)
@@ -88,6 +117,49 @@
     (is (= 1 @!close-calls))
     (is (nil? @!websocket))))
 
+(defn- make-closable-transport
+  []
+  (let [fake-socket (js-obj)
+        !close-calls (atom 0)
+        !submitted-events (atom [])]
+    (set! (.-readyState fake-socket) 0)
+    (aset fake-socket "close" (fn [] (swap! !close-calls inc)))
+    {:fake-socket fake-socket
+     :!close-calls !close-calls
+     :!submitted-events !submitted-events
+     :transport (websocket/make-browser-websocket-transport
+                 {:url "wss://example.test/ws"
+                  :submit-event! (fn [event]
+                                   (swap! !submitted-events conj event))
+                  :websocket-factory (fn [_url]
+                                       fake-socket)})}))
+
+(deftest make-browser-websocket-transport-close!-abandons-a-connecting-socket
+  (let [{:keys [fake-socket transport !close-calls !submitted-events]}
+        (make-closable-transport)]
+    ((:connect! transport))
+    ((:close! transport))
+    (is (= 1 @!close-calls))
+    (.onopen fake-socket)
+    (is (= [{:type :pavlov.web.server/disconnected}] @!submitted-events)
+        "a socket that opens after close! should not report connected")))
+
+(deftest make-browser-websocket-transport-close!-reports-disconnected-once
+  (let [{:keys [fake-socket transport !submitted-events]}
+        (make-closable-transport)]
+    ((:close! transport))
+    (is (= [] @!submitted-events)
+        "closing before connecting has nothing to report")
+    ((:connect! transport))
+    (set! (.-readyState fake-socket) 1)
+    (.onopen fake-socket)
+    ((:close! transport))
+    (.onclose fake-socket #js {:code 1000 :reason "" :wasClean true})
+    ((:close! transport))
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/disconnected}]
+           @!submitted-events))))
+
 (deftest make-browser-websocket-transport-send!-detects-non-open-current-socket
   (let [fake-socket (js-obj)
         !sent-payloads (atom [])
@@ -102,6 +174,34 @@
     (is (thrown? js/Error
                  ((:send! transport) "outbound payload")))
     (is (= [] @!sent-payloads))))
+
+(deftest make-browser-websocket-transport-send!-while-connecting-keeps-the-pending-socket
+  (let [fake-socket (js-obj)
+        !sent-payloads (atom [])
+        !submitted-events (atom [])
+        _ (set! (.-readyState fake-socket) 0)
+        _ (aset fake-socket "send"
+                (fn [payload]
+                  (swap! !sent-payloads conj payload)))
+        transport (websocket/make-browser-websocket-transport
+                   {:url "wss://example.test/ws"
+                    :submit-event! (fn [event]
+                                     (swap! !submitted-events conj event))
+                    :websocket-factory (fn [_url]
+                                         fake-socket)})]
+    ((:connect! transport))
+    (is (thrown? js/Error
+                 ((:send! transport) "too early")))
+    (is (thrown? js/Error
+                 ((:send! transport) fake-socket "too early")))
+    (is (= [] @!submitted-events)
+        "an early send should not report the connecting socket as lost")
+
+    (set! (.-readyState fake-socket) 1)
+    (.onopen fake-socket)
+    ((:send! transport) "outbound payload")
+    (is (= [{:type :pavlov.web.server/connected}] @!submitted-events))
+    (is (= ["outbound payload"] @!sent-payloads))))
 
 (deftest make-browser-websocket-transport-onmessage-filters-transport-heartbeat
   (let [raw-payload "heartbeat wire payload"
@@ -191,10 +291,12 @@
       (is (identical? fake-socket connection)))
     (is (= [[url nil]]
            @!factory-calls))
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bridge nil)))
-    (is (nil? @!websocket))
+    (is (identical? fake-socket @!websocket)
+        "the socket should be tracked while it is still connecting")
     (when-let [onopen (.-onopen fake-socket)]
       (onopen))
     (is (identical? fake-socket @!websocket))
@@ -208,8 +310,9 @@
              {:type :pavlov.web.server/disconnected}]
            @!submitted-events))
     (is (nil? @!websocket))
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bridge {:type :some/other-event})))))
 
 (deftest make-server-bridge-bthread-does-not-start-browser-transport-a-second-time-after-host-connects-it
@@ -256,8 +359,9 @@
     (reset! !bridge bridge)
     (is (= [[url nil]]
            @!factory-calls))
-    (is (= {:wait-on #{:pavlov.web.server/connected}
-            :block #{:pavlov.web.server/send-event}}
+    (is (= {:wait-on #{:pavlov.web.server/connected
+                       :pavlov.web.server/disconnected
+                       :pavlov.web.server/send-event}}
            (b/notify! bridge nil)))
     (is (= [[url nil]]
            @!factory-calls))

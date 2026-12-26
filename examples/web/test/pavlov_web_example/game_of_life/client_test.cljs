@@ -64,10 +64,15 @@
         (after-ticks 6
                      (fn []
                        (is (some #(= expected-type (:type %)) @!events))
-                       (is (some #(= {:type :pavlov.web.server/send-event
-                                      :event expected-server-event}
-                                     (select-keys % [:type :event]))
-                                 @!events))
+                       (let [clicked-event (first (filter #(= expected-type (:type %))
+                                                          @!events))]
+                         (is (= expected-server-event
+                                (select-keys clicked-event (keys expected-server-event))))
+                         (is (some #(= {:type :pavlov.web.server/send-event
+                                        :event clicked-event}
+                                       (select-keys % [:type :event]))
+                                   @!events)
+                             "the server chooses which fields it needs"))
                        (bp/stop! program)
                        (done)))))))
 

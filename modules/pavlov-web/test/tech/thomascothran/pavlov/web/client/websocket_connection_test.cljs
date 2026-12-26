@@ -2,7 +2,8 @@
   (:require [cljs.test :refer [deftest is]]
             [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.client.websocket-connection :as connection]
-            [tech.thomascothran.pavlov.web.server :as server]))
+            [tech.thomascothran.pavlov.web.server :as server]
+            [tech.thomascothran.pavlov.web.server.websocket :as websocket]))
 
 (deftest make-browser-websocket-connection-returns-lifecycle-controls-with-explicit-idempotent-start
   (let [!connect-calls (atom 0)
@@ -35,6 +36,46 @@
       ((:start! lifecycle)))
     (is (= 1 @!connect-calls)
         "start! should connect once and repeated start! calls should not duplicate the connection start")))
+
+(defn- check-payloads-pass-through-unchanged!
+  "Send and receive through the real transport, faking only the socket."
+  [codec-opts]
+  (let [!sent-payloads (atom [])
+        !submitted-events (atom [])
+        socket #js {:readyState 1
+                    :send (fn [payload]
+                            (swap! !sent-payloads conj payload))
+                    :close (fn [] nil)}
+        {:keys [bridge-bthread start! cleanup!]}
+        (connection/make-browser-websocket-connection!
+         (merge {:ws-path "/ws"
+                 :submit! (fn [event]
+                            (swap! !submitted-events conj event))
+                 :make-transport (fn [opts]
+                                   (websocket/make-browser-websocket-transport
+                                    (assoc opts :websocket-factory
+                                           (fn [& _args] socket))))}
+                codec-opts))]
+    (start!)
+    (.onopen socket)
+    (b/notify! bridge-bthread nil)
+    (b/notify! bridge-bthread {:type :pavlov.web.server/connected})
+    (b/notify! bridge-bthread {:type :pavlov.web.server/send-event
+                               :event "outbound"})
+    (is (= ["outbound"] @!sent-payloads))
+
+    (.onmessage socket #js {:data "inbound"})
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/event-received
+             :event "inbound"}]
+           @!submitted-events))
+    (cleanup!)))
+
+(deftest omitted-codec-uses-the-transport-defaults
+  (check-payloads-pass-through-unchanged! {}))
+
+(deftest nil-codec-uses-the-transport-defaults
+  (check-payloads-pass-through-unchanged! {:encode nil :decode nil}))
 
 (deftest cleanup-before-explicit-start-makes-later-start-terminal
   (let [!connect-calls (atom 0)
@@ -517,7 +558,7 @@
     (is (fn? (:submit-event! @!transport-opts))
         "cleanup behavior is driven by the real browser transport submit-event! seam")
     (is (fn? @!pagehide-handler)
-        "the manager should register a pagehide handler that shares cleanup behavior")
+        "the manager should register a pagehide handler")
 
     ((:submit-event! @!transport-opts) disconnected-event)
     (is (= [{:id "timer-1"
@@ -544,7 +585,7 @@
     (when (fn? @!pagehide-handler)
       (@!pagehide-handler))
     (is (= 1 @!close-calls)
-        "the pagehide handler should invoke the same idempotent cleanup behavior"))
+        "pagehide after cleanup should do nothing"))
 
   (let [!pagehide-handler (atom nil)
         !close-calls (atom 0)
@@ -571,4 +612,136 @@
       (@!pagehide-handler)
       (@!pagehide-handler))
     (is (= 1 @!close-calls)
-        "invoking the pagehide handler should run the same idempotent transport cleanup as cleanup!")))
+        "repeated pagehide events should close the transport once")))
+
+(defn- make-fake-socket []
+  (let [socket #js {:readyState 0 :closeCalls 0}]
+    (set! (.-send socket) (fn [_payload] nil))
+    (set! (.-close socket) (fn []
+                             (set! (.-closeCalls socket) (inc (.-closeCalls socket)))
+                             (set! (.-readyState socket) 2)))
+    socket))
+
+(defn- open-socket! [socket]
+  (set! (.-readyState socket) 1)
+  (.onopen socket))
+
+(defn- lose-socket!
+  "Browsers report a failed or dropped connection as an error, then a close."
+  [socket]
+  (set! (.-readyState socket) 3)
+  (.onerror socket #js {})
+  (.onclose socket #js {:code 1006 :reason "" :wasClean false}))
+
+(defn- make-connection-with-fake-sockets!
+  "The real manager over the real transport, with only sockets and timers faked."
+  [opts]
+  (let [!sockets (atom [])
+        !timeouts (atom [])
+        !cleared-timeouts (atom [])
+        !submitted-events (atom [])]
+    (merge {:!sockets !sockets
+            :!timeouts !timeouts
+            :!cleared-timeouts !cleared-timeouts
+            :!submitted-events !submitted-events}
+           (connection/make-browser-websocket-connection!
+            (merge {:ws-path "/ws"
+                    :submit! (fn [event]
+                               (swap! !submitted-events conj event))
+                    :make-transport (fn [transport-opts]
+                                      (websocket/make-browser-websocket-transport
+                                       (assoc transport-opts :websocket-factory
+                                              (fn [& _args]
+                                                (let [socket (make-fake-socket)]
+                                                  (swap! !sockets conj socket)
+                                                  socket)))))
+                    :set-timeout! (fn [callback delay-ms]
+                                    (let [timer-id (str "timer-" (inc (count @!timeouts)))]
+                                      (swap! !timeouts conj {:id timer-id
+                                                             :callback callback
+                                                             :delay-ms delay-ms})
+                                      timer-id))
+                    :clear-timeout! (fn [timer-id]
+                                      (swap! !cleared-timeouts conj timer-id))}
+                   opts)))))
+
+(deftest sockets-that-never-open-keep-scheduling-reconnects
+  (let [{:keys [start! !sockets !timeouts !submitted-events]}
+        (make-connection-with-fake-sockets! {})]
+    (start!)
+    (dotimes [_ 5]
+      (lose-socket! (last @!sockets))
+      (when-let [reconnect! (:callback (last @!timeouts))]
+        (reconnect!)))
+    (is (= [250 1000 5000 10000 10000]
+           (mapv :delay-ms @!timeouts))
+        "each failed attempt should schedule the next one")
+    (is (= 6 (count @!sockets)))
+    (is (= (repeat 5 {:type :pavlov.web.server/disconnected})
+           @!submitted-events)
+        "a failed attempt should report disconnected once, not once per callback")
+
+    (open-socket! (last @!sockets))
+    (lose-socket! (last @!sockets))
+    (is (= 250 (:delay-ms (last @!timeouts)))
+        "a successful connection should start the delays again")))
+
+(defn- make-page-connection! []
+  (let [!hide (atom nil)
+        !show (atom nil)]
+    (assoc (make-connection-with-fake-sockets!
+            {:add-pagehide-listener! #(reset! !hide %)
+             :add-pageshow-listener! #(reset! !show %)})
+           :hide-page! (fn [] (when-let [handler @!hide] (handler)))
+           :show-page! (fn [] (when-let [handler @!show] (handler))))))
+
+(deftest page-restored-from-the-back-forward-cache-reconnects
+  (let [{:keys [start! hide-page! show-page! !sockets !timeouts !submitted-events]}
+        (make-page-connection!)]
+    (start!)
+    (show-page!)
+    (is (= 1 (count @!sockets))
+        "the pageshow of an ordinary page load should not open another socket")
+
+    (open-socket! (first @!sockets))
+    (hide-page!)
+    (is (= 1 (.-closeCalls (first @!sockets))))
+    (is (empty? @!timeouts)
+        "a hidden page should not schedule reconnects")
+
+    (show-page!)
+    (is (= 2 (count @!sockets)))
+    (open-socket! (last @!sockets))
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/disconnected}
+            {:type :pavlov.web.server/connected}]
+           @!submitted-events))
+
+    (lose-socket! (last @!sockets))
+    (is (= [250] (mapv :delay-ms @!timeouts))
+        "a restored page should reconnect after later outages")))
+
+(deftest hiding-the-page-cancels-a-pending-reconnect
+  (let [{:keys [start! hide-page! show-page! !sockets !timeouts !cleared-timeouts]}
+        (make-page-connection!)]
+    (start!)
+    (lose-socket! (first @!sockets))
+    (hide-page!)
+    (is (= (mapv :id @!timeouts) @!cleared-timeouts))
+    (show-page!)
+    (is (= 2 (count @!sockets))
+        "restoring the page should connect at once instead of waiting")))
+
+(deftest restoring-the-page-does-not-undo-cleanup-or-start-the-connection
+  (let [{:keys [start! cleanup! hide-page! show-page! !sockets]}
+        (make-page-connection!)]
+    (hide-page!)
+    (show-page!)
+    (is (= 0 (count @!sockets))
+        "only start! should make the first connection")
+    (start!)
+    (hide-page!)
+    (cleanup!)
+    (show-page!)
+    (is (= 1 (count @!sockets))
+        "cleanup! should be permanent")))

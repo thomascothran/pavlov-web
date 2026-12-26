@@ -2,6 +2,7 @@
   (:require [cljs.test :refer [async deftest is]]
             [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.bthread :as b]
+            [tech.thomascothran.pavlov.web.server :as server]
             [pavlov-web-example.client.runtime :as runtime]
             ["jsdom" :refer [JSDOM]]))
 
@@ -113,6 +114,148 @@
         (is (= [:program :start :cleanup]
                @!calls)
             "runtime should create the program, then start the manager, and cleanup through the manager")))))
+
+(defn- console-lines
+  "Call `f`, and return what it printed with console.log."
+  [f]
+  (let [!lines (atom [])
+        original-log (.-log js/console)]
+    (set! (.-log js/console) (fn [& args]
+                               (swap! !lines conj (apply str args))))
+    (try
+      (f)
+      (finally
+        (set! (.-log js/console) original-log)))
+    @!lines))
+
+(deftest log-server-messages-prints-types-but-not-contents
+  (let [log-lines (fn [event]
+                    (console-lines #(runtime/log-server-messages event nil)))
+        sent (log-lines {:type :pavlov.web.server/send-event
+                         :event {:type :login/submitted
+                                 :password "secret"}})
+        received (log-lines {:type :pavlov.web.server/event-received
+                             :event {:type :login/accepted
+                                     :token "secret"}})]
+    (is (= 1 (count sent) (count received)))
+    (is (re-find #"login/submitted" (first sent)))
+    (is (re-find #"login/accepted" (first received)))
+    (is (not-any? #(re-find #"secret" %) (into sent received)))
+    (is (= [] (log-lines {:type :dom/click})))))
+
+(deftest make-bridged-program-logs-messages-through-a-subscriber
+  (async done
+         (with-runtime-dom
+           (fn [_document _window]
+             (let [!lines (atom [])
+                   original-log (.-log js/console)
+                   program (runtime/make-bridged-program!
+                            {:query-selector (fn [_selector]
+                                               #js [])
+                             :forwarded-events #{:runtime-test/send}})]
+               (set! (.-log js/console) (fn [& args]
+                                          (swap! !lines conj (apply str args))))
+               (bp/submit-event! program {:type :runtime-test/send
+                                          :password "secret"})
+               (after-ticks 8
+                            (fn []
+                              (set! (.-log js/console) original-log)
+                              (is (= 1 (count @!lines)))
+                              (is (re-find #"runtime-test/send" (str (first @!lines))))
+                              (is (not-any? #(re-find #"secret" %) @!lines))
+                              (bp/stop! program)
+                              (done))))))))
+
+(deftest make-bridged-program-forwards-whole-events-by-default
+  (async done
+         (with-runtime-dom
+           (fn [_document _window]
+             (let [!events (atom [])
+                   event {:type :runtime-test/send
+                          :pavlov-item-id "42"}
+                   program (runtime/make-bridged-program!
+                            {:query-selector (fn [_selector]
+                                               #js [])
+                             :forwarded-events #{:runtime-test/send}})]
+               (bp/subscribe! program
+                              ::capture
+                              (fn [selected-event _]
+                                (swap! !events conj selected-event)))
+               (bp/submit-event! program event)
+               (after-ticks 8
+                            (fn []
+                              (is (= [event {:type :pavlov.web.server/send-event
+                                             :event event}]
+                                     (mapv #(dissoc % :on-error-event-type) @!events)))
+                              (bp/stop! program)
+                              (done))))))))
+
+(deftest make-bridged-program-sends-unsent-events-in-order-after-reconnecting
+  (async done
+         (with-runtime-dom
+           (fn [_document _window]
+             (let [!sent (atom [])
+                   connected {:type :pavlov.web.server/connected}
+                   disconnected {:type :pavlov.web.server/disconnected}
+                   click (fn [id] {:type :runtime-test/send :id id})
+                   program (runtime/make-bridged-program!
+                            {:query-selector (fn [_selector]
+                                               #js [])
+                             :bridge-bthread (server/make-server-bridge-bthread
+                                              nil
+                                              {:send! #(swap! !sent conj (:id %))
+                                               :encode identity})
+                             :forwarded-events #{:runtime-test/send}})]
+               (doseq [event [(click 1) connected (click 2)
+                              disconnected (click 3) (click 4) (click 5)]]
+                 (bp/submit-event! program event))
+               (after-ticks 8
+                            (fn []
+                              (is (= [1 2] @!sent)
+                                  "a click before the first connection should be sent once connected")
+                              (bp/submit-event! program connected)
+                              (bp/submit-event! program (click 6))
+                              (after-ticks 8
+                                           (fn []
+                                             (is (= [1 2 3 4 5 6] @!sent))
+                                             (bp/stop! program)
+                                             (done))))))))))
+
+(deftest make-bridged-program-does-not-retry-events-that-cannot-be-encoded
+  (async done
+         (with-runtime-dom
+           (fn [_document _window]
+             (let [!sent (atom [])
+                   !attempts (atom [])
+                   !errors (atom [])
+                   original-error (.-error js/console)
+                   connected {:type :pavlov.web.server/connected}
+                   click (fn [id] {:type :runtime-test/send :id id})
+                   program (runtime/make-bridged-program!
+                            {:query-selector (fn [_selector]
+                                               #js [])
+                             :bridge-bthread (server/make-server-bridge-bthread
+                                              nil
+                                              {:send! #(swap! !sent conj (:id %))
+                                               :encode (fn [event]
+                                                         (swap! !attempts conj (:id event))
+                                                         (when (= 1 (:id event))
+                                                           (throw (js/Error. "cannot encode")))
+                                                         event)})
+                             :forwarded-events #{:runtime-test/send}})]
+               (set! (.-error js/console) (fn [& args]
+                                            (swap! !errors conj (apply str args))))
+               (doseq [event [connected (click 1) (click 2) connected (click 3)]]
+                 (bp/submit-event! program event))
+               (after-ticks 8
+                            (fn []
+                              (set! (.-error js/console) original-error)
+                              (is (= [2 3] @!sent)
+                                  "it should not hold up later events")
+                              (is (= [1 2 3] @!attempts))
+                              (is (= 1 (count @!errors)))
+                              (bp/stop! program)
+                              (done))))))))
 
 (deftest make-bridged-program-composes-dom-page-bthreads-and-forwards-configured-events
   (async done

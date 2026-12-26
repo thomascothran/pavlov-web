@@ -5,9 +5,16 @@
             [tech.thomascothran.pavlov.web.dom :as dom]
             [tech.thomascothran.pavlov.web.client.websocket-connection :as websocket-connection]))
 
-(defn- log
-  [& args]
-  (.log js/console (apply str "[pavlov-web-example.client] " args)))
+(defn log-server-messages
+  "Subscriber that prints the type of each event going to or coming from the
+  server. It leaves out the contents, which can hold anything a user typed."
+  [event _program]
+  (when-let [direction (case (:type event)
+                         :pavlov.web.server/send-event "sending"
+                         :pavlov.web.server/event-received "received"
+                         nil)]
+    (.log js/console (str "[pavlov-web-example.client] " direction " "
+                          (:type (:event event))))))
 
 (defn decode-event
   "Decode the example runtime's EDN websocket payloads.
@@ -26,7 +33,8 @@
    :heartbeat-interval-ms
    :set-interval!
    :clear-interval!
-   :add-pagehide-listener!])
+   :add-pagehide-listener!
+   :add-pageshow-listener!])
 
 (defn- with-supplied-manager-lifecycle-options
   [connection-opts runtime-opts]
@@ -37,18 +45,63 @@
           connection-opts
           manager-lifecycle-option-keys))
 
+(defn make-forward-events-bthread
+  "Send each forwarded event to the server, in order. If one is not sent, keep it
+  and any later ones until the connection is back. An event that cannot be
+  encoded is dropped, because it would fail again and hold up the rest."
+  [forwarded-events forwarded-event->server-event]
+  (let [wait-on (into #{:pavlov.web.server/connected
+                        :pavlov.web.server/send-event
+                        ::not-sent}
+                      forwarded-events)]
+    (b/step
+     (fn [state event]
+       (let [{:keys [unsent] :as state} (or state {:unsent [] :offline? false})
+             state' (cond
+                      (contains? forwarded-events (:type event))
+                      (assoc state :unsent
+                             (conj unsent (forwarded-event->server-event event)))
+
+                      ;; Our own request was selected, so the bridge has tried it.
+                      (= ::not-sent (:on-error-event-type event))
+                      (assoc state :unsent (vec (rest unsent)))
+
+                      (and (= ::not-sent (:type event))
+                           (= :encode-error (:reason event)))
+                      (do
+                        (.error js/console
+                                (str "[pavlov-web-example.client] dropped "
+                                     (:type (:event event)) ": "
+                                     (:message (:error event))))
+                        state)
+
+                      (= ::not-sent (:type event))
+                      {:unsent (into [(:event event)] unsent) :offline? true}
+
+                      (= :pavlov.web.server/connected (:type event))
+                      (assoc state :offline? false)
+
+                      :else state)]
+         [state'
+          (cond-> {:wait-on wait-on}
+            (and (seq (:unsent state')) (not (:offline? state')))
+            (assoc :request #{{:type :pavlov.web.server/send-event
+                               :event (first (:unsent state'))
+                               :on-error-event-type ::not-sent}}))])))))
+
 (defn make-bridged-program!
   "Compose the example browser program from app, DOM, and manager bridge bthreads.
 
   The runtime owns app/page composition and example forwarded-event policy. The
   websocket connection manager supplies `:bridge-bthread`; when omitted, no bridge
-  bthread is installed here."
-  [{:keys [query-selector bridge-bthread page-bthreads forwarded-events forwarded-event->server-event]
-    :or {forwarded-event->server-event (fn [event]
-                                         {:type (:type event)})}}]
-  (let [forwarded-event->server-event (or forwarded-event->server-event
-                                          (fn [event]
-                                            {:type (:type event)}))]
+  bthread is installed here.
+
+  `:forwarded-events` names the events sent to the server. They are sent whole,
+  because the server must choose and check the fields it uses anyway. Supply
+  `:forwarded-event->server-event` to leave out data that should not leave the
+  browser, such as captured inputs the server does not need."
+  [{:keys [query-selector bridge-bthread page-bthreads forwarded-events forwarded-event->server-event]}]
+  (let [forwarded-event->server-event (or forwarded-event->server-event identity)]
     (bp/make-program!
      (into (cond-> {:dom-op (dom/make-dom-op-bthread query-selector)
                     :dom-event-redirect
@@ -56,21 +109,15 @@
                     :server-event-received
                     (b/on-any #{:pavlov.web.server/event-received}
                               (fn [event]
-                                (log "received server event type=" (:type (:event event))
-                                     (when-let [ops (:ops (:event event))]
-                                       (str " ops=" (count ops))))
                                 {:request #{(:event event)}}))}
              (seq forwarded-events)
              (assoc :forward-events
-                    (b/on-any forwarded-events
-                              (fn [event]
-                                (log "forwarding event to server type=" (:type event)
-                                     " payload=" (pr-str (forwarded-event->server-event event)))
-                                {:request #{{:type :pavlov.web.server/send-event
-                                             :event (forwarded-event->server-event event)}}})))
+                    (make-forward-events-bthread forwarded-events
+                                                 forwarded-event->server-event))
              bridge-bthread
              (assoc :browser-websocket-bridge bridge-bthread))
-           page-bthreads))))
+           page-bthreads)
+     {:subscribers {:log log-server-messages}})))
 
 (defn init!
   "Initialize the example browser runtime.
@@ -90,7 +137,6 @@
          make-connection websocket-connection/make-browser-websocket-connection!
          submit-event! bp/submit-event!
          attach-dom-events! dom/attach-dom-events!}}]
-  (log "init! ws-path=" ws-path)
   (let [!program (atom nil)
         submit! #(when-let [program @!program]
                    (submit-event! program %))
@@ -110,7 +156,6 @@
     (reset! !program program)
     (when-let [start! (:start! connection)]
       (start!))
-    (log "attaching DOM events")
     (attach-dom-events! {:root root
                          :submit! submit!})
     {:program program

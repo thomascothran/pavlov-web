@@ -1,10 +1,6 @@
 (ns tech.thomascothran.pavlov.web.server.websocket
   (:require [tech.thomascothran.pavlov.web.server :as server]))
 
-(defn- log
-  [& args]
-  (.log js/console (apply str "[pavlov.web.websocket] " args)))
-
 (defn- warn
   [& args]
   (.warn js/console (apply str "[pavlov.web.websocket] " args)))
@@ -55,7 +51,8 @@
   The returned map provides `:connect!`, `:send!`, `:close!`, `:encode`, and
   `:decode`. `:connect!` creates the websocket and wires its open, message, and
   close callbacks to the generic bridge lifecycle hooks; `:send!` forwards
-  outbound payloads through the created websocket.
+  outbound payloads through the created websocket. `:close!` closes the current
+  websocket, even if it is still connecting, and reports it as disconnected.
 
   Example:
   `(make-browser-websocket-transport
@@ -69,8 +66,8 @@
             submit-event! (fn [_] nil)
             websocket-factory default-websocket-factory}}]
   (let [!socket (or !websocket (atom websocket))
-        !last-closed-socket (atom nil)
         !generation (atom 0)
+        connecting-ready-state 0
         open-ready-state 1
         socket-open? (fn [socket]
                         (or (nil? (.-readyState socket))
@@ -78,11 +75,13 @@
         disconnect-current! (fn [socket]
                               (when (and socket (identical? socket @!socket))
                                 (reset! !socket nil)
-                                (submit-disconnected! submit-event!)))]
+                                (submit-disconnected! submit-event!)))
+        reject-send! (fn [socket]
+                       ;; A connecting socket is not lost, only not ready.
+                       (when-not (= connecting-ready-state (some-> socket .-readyState))
+                         (disconnect-current! socket))
+                       (throw (js/Error. "Cannot send websocket payload: socket is not open")))]
     {:connect! (fn []
-                  (log "connect! url=" url
-                       (when (some? protocols)
-                         (str " protocols=" protocols)))
                   (let [generation (swap! !generation inc)
                         current-generation? #(= generation @!generation)
                         socket (if (some? protocols)
@@ -91,18 +90,17 @@
                                     (websocket-factory url)
                                     (catch :default _
                                      (websocket-factory url protocols))))]
+                      ;; Track the socket before it opens, so that an attempt
+                      ;; that never opens still reports disconnected.
+                      (reset! !socket socket)
                       (set! (.-onopen socket)
                             (fn [& _]
-                              (log "onopen readyState=" (.-readyState socket))
                               (when (current-generation?)
-                                (reset! !socket socket)
                                 (submit-connected! submit-event!))))
                       (set! (.-onmessage socket)
                             (fn [event]
                               (when (current-generation?)
-                                (let [payload (.-data event)]
-                                  (log "onmessage raw=" (pr-str payload))
-                                  (submit-received! submit-event! decode payload)))))
+                                (submit-received! submit-event! decode (.-data event)))))
                       (set! (.-onerror socket)
                             (fn [event]
                               (when (current-generation?)
@@ -117,40 +115,34 @@
                                        " code=" (some-> event .-code)
                                        " reason=" (pr-str (some-> event .-reason))
                                        " wasClean=" (some-> event .-wasClean))
-                                 (reset! !last-closed-socket socket)
                                  (reset! !socket nil)
                                  (submit-disconnected! submit-event!))))
                       socket))
        :send! (fn
                  ([payload]
-                  (log "send! readyState=" (some-> @!socket .-readyState)
-                       " payload=" (pr-str payload))
                   (let [socket @!socket]
                     (when-not (and socket (socket-open? socket))
-                      (disconnect-current! socket)
-                      (throw (js/Error. "Cannot send websocket payload: socket is not open")))
+                      (reject-send! socket))
                     (try
                       (.send socket payload)
                       (catch :default error
                         (disconnect-current! socket)
                         (throw error)))))
                  ([socket payload]
-                  (log "send! explicit-socket readyState=" (.-readyState socket)
-                       " payload=" (pr-str payload))
                   (when-not (and socket (socket-open? socket))
-                    (disconnect-current! socket)
-                    (throw (js/Error. "Cannot send websocket payload: socket is not open")))
+                    (reject-send! socket))
                   (try
                     (.send socket payload)
                     (catch :default error
                       (disconnect-current! socket)
                       (throw error)))))
         :close! (fn []
-                  (when-let [socket (or @!socket @!last-closed-socket)]
+                  (when-let [socket @!socket]
+                    ;; Later callbacks from this socket are ignored, so report
+                    ;; the disconnection here.
                     (swap! !generation inc)
-                    (reset! !socket nil)
-                    (reset! !last-closed-socket nil)
-                    (.close socket)))
+                    (.close socket)
+                    (disconnect-current! socket)))
        :encode encode
        :!websocket !socket
       :decode decode}))

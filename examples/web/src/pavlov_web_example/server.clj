@@ -20,10 +20,10 @@
    multipart/multipart-middleware])
 
 (defn make-handler
-  []
+  [options]
   (ring/ring-handler
    (ring/router
-    (routes/app-routes)
+    (routes/app-routes options)
     {:data {:muuntaja m/instance
             :middleware (middleware)}})
    (ring/routes
@@ -33,9 +33,9 @@
 (defn app-handler
   ([]
    (app-handler {}))
-  ([{:keys [hot-reload]}]
-   (let [stable-handler (make-handler)]
+  ([{:keys [hot-reload] :as options}]
+   (let [stable-handler (make-handler options)]
      (if hot-reload
        (fn [req]
-         ((make-handler) req))
+         ((make-handler options) req))
        stable-handler))))
