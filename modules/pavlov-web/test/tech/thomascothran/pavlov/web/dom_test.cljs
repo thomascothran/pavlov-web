@@ -146,6 +146,37 @@
     (is (= {:wait-on #{:pavlov.web.dom/op :pavlov.web.dom/ops}}
            (b/notify! bthread (set-status-op "ready"))))))
 
+(defn- failure-messages
+  [ops]
+  (let [document (-> (JSDOM. "<div id=\"status\"></div><template id=\"t\"><p></p></template>")
+                     (.-window)
+                     (.-document))
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))]
+    (b/notify! bthread nil)
+    (->> (b/notify! bthread {:type :pavlov.web.dom/ops :ops ops})
+         :request
+         first
+         :failures
+         (mapv #(get-in % [:error :message])))))
+
+(deftest mistyped-dom-ops-are-reported
+  (let [fragment {:kind :instantiate-fragment
+                  :source {:kind :template :selector "#t"}
+                  :attach {:selector "#status"}}]
+    (doseq [[expected op] [[#"Unknown DOM op kind.*sett" {:selector "#status" :kind :sett}]
+                           [#"Unknown DOM op kind.*sett" {:selector "#missing" :kind :sett}]
+                           [#"Unknown DOM op kind.*nil" {:selector "#status"}]
+                           [#"Unknown fragment source kind.*tempalte"
+                            (assoc-in fragment [:source :kind] :tempalte)]
+                           [#"Unknown attach position.*apend"
+                            (assoc-in fragment [:attach :position] :apend)]
+                           [#"Unknown DOM op kind.*sett"
+                            (assoc fragment :mutations [{:local-selector "p" :kind :sett}])]]]
+      (let [messages (failure-messages [op])]
+        (is (= 1 (count messages)) (pr-str op))
+        (is (re-find expected (str (first messages))))))
+    (is (= [] (failure-messages [fragment])))))
+
 (deftest failed-dom-op-is-reported-before-later-ops-and-does-not-stop-them
   (async done
          (let [document (status-document)
@@ -210,6 +241,44 @@
     (is (= ["row-1" "row-2"]
            (->> (interop/collection-seq (.querySelectorAll tbody "tr"))
                 (map #(.getAttribute % "id")))))))
+
+(defn- reorder-list
+  "Run a `:reorder-children` op on a list, and return the list element."
+  [list-html child-ids]
+  (let [document (-> (JSDOM. (str "<ul id=\"list\">" list-html "</ul>"))
+                     (.-window)
+                     (.-document))
+        bthread (dom/make-dom-op-bthread #(.querySelectorAll document %))]
+    (b/notify! bthread nil)
+    (b/notify! bthread {:type :pavlov.web.dom/op
+                        :selector "#list"
+                        :kind :reorder-children
+                        :child-ids child-ids})
+    (.querySelector document "#list")))
+
+(deftest reorder-children-keeps-other-children-in-place
+  (is (= (str "<li>Header</li> <li id=\"b\"></li><!--note-->"
+              "<li id=\"x\"></li>text<li id=\"a\"></li><li id=\"c\"></li>")
+         (.-innerHTML
+          (reorder-list (str "<li>Header</li> <li id=\"a\"></li><!--note-->"
+                             "<li id=\"x\"></li>text<li id=\"b\"></li><li id=\"c\"></li>")
+                        ["b" "a"])))
+      "children that are not listed or have no ID, text and comments all stay"))
+
+(deftest reorder-children-moves-several-children
+  (is (= "<li id=\"c\"></li><li id=\"a\"></li><li id=\"d\"></li><li id=\"b\"></li>"
+         (.-innerHTML
+          (reorder-list (str "<li id=\"a\"></li><li id=\"b\"></li>"
+                             "<li id=\"c\"></li><li id=\"d\"></li>")
+                        ["c" "a" "d" "b"])))))
+
+(deftest reorder-children-ignores-unknown-and-repeated-ids
+  (is (= "<li id=\"b\"></li><li id=\"a\"></li><li id=\"c\"></li>"
+         (.-innerHTML
+          (reorder-list "<li id=\"a\"></li><li id=\"b\"></li><li id=\"c\"></li>"
+                        ["missing" "b" "a" "b"]))))
+  (is (= "<li id=\"a\"></li>"
+         (.-innerHTML (reorder-list "<li id=\"a\"></li>" [])))))
 
 (deftest make-dom-op-bthread-runs-multiple-dom-ops-from-batched-event
   (let [document (-> (JSDOM. "<input id=\"search\" value=\"before\"><div id=\"status\">idle</div>")
@@ -330,6 +399,25 @@
            (b/notify! bthread event-without-matching-key)))
     (is (= {:wait-on dom-event-types}
            (b/notify! bthread event-with-only-different-key)))))
+
+(deftest custom-dom-events-are-redirected-when-the-bthread-knows-them
+  (let [window (.-window (JSDOM. (str "<button id=\"b\" pavlov-on-pointerdown=\":task/pressed\""
+                                      " pavlov-on-click=\":task/clicked\"></button>")))
+        document (.-document window)
+        button (.querySelector document "#b")
+        event-names (conj (:events dom/default-dom-opts) "pointerdown")
+        bthread (dom/make-dom-event-redirect-bthread event-names)
+        !requested (atom [])]
+    (b/notify! bthread nil)
+    (dom/attach-dom-events! {:root document
+                             :events event-names
+                             :translators {"pointerdown" (get dom/built-in-default-translators "click")}
+                             :submit! (fn [event]
+                                        (swap! !requested into
+                                               (map :type (:request (b/notify! bthread event)))))})
+    (.dispatchEvent button (new (.-Event window) "pointerdown" #js {:bubbles true}))
+    (.click button)
+    (is (= [:task/pressed :task/clicked] @!requested))))
 
 (deftest attach-dom-events-delegates-configured-click-through-resolve-translator-and-submit
   (let [dom (JSDOM. "<div id=\"root\"><button id=\"save\">Save</button></div>")
@@ -645,7 +733,7 @@
                :dom/event-name "reset"
                :pavlov-on-reset :task-form/reset
                :pavlov-form-id "task-form"
-               :dom/form {:values {"task" "Buy milk"}}}
+               :dom/form {:values {:task "Buy milk"}}}
               {:type :dom/keydown
                :dom/event-name "keydown"
                :pavlov-on-keydown :task-form/shortcut
@@ -661,7 +749,8 @@
                         :ctrl? true
                         :meta? false
                         :shift? true
-                        :repeat? false}}]
+                        :repeat? false
+                        :composing? false}}]
            @!submitted-events))))
 
 (deftest attach-dom-events-default-submit-prevents-default-for-opted-in-form-submits
@@ -693,7 +782,7 @@
              :dom/event-name "submit"
              :pavlov-on-submit :task-form/submitted
              :pavlov-form-id "task-form"
-             :dom/form {:values {"task" "Buy milk"}}}]
+             :dom/form {:values {:task "Buy milk"}}}]
            @!submitted-events))))
 
 (defn- default-prevented-by-event-name
@@ -946,7 +1035,7 @@
              :value "Buy milk"}]
            @!submitted-events))))
 
-(deftest attach-dom-events-throttled-input-delivers-leading-edge-and-suppresses-until-reopened
+(deftest attach-dom-events-throttled-input-delivers-the-first-then-the-latest-event
   (let [{:keys [!scheduled !cleared set-timeout! clear-timeout!]} (make-fake-timeouts)
         dom (JSDOM. (str "<div id=\"root\">"
                          "  <input id=\"task\""
@@ -994,14 +1083,139 @@
              :value "Buy"}]
            @!submitted-events))
     (is (= [] @!cleared))
-    ((:f (first @!scheduled)))
     (.dispatchEvent input third-event)
+    ((:f (first @!scheduled)))
     (is (= 2 (count @!translated)))
     (is (= [{:type :task-form/throttled-input
              :value "Buy"}
             {:type :task-form/throttled-input
              :value "Buy milk now"}]
            @!submitted-events))))
+
+(defn- attach-forms
+  "Attach DOM events to a page with `html`. Submitting a form clears its
+  fields. Return functions to detach, type in a field, submit a form and fire
+  every timer that was not cleared, and the submitted events as `[type value]`."
+  [html]
+  (let [{:keys [!scheduled !cleared set-timeout! clear-timeout!]} (make-fake-timeouts)
+        window (.-window (JSDOM. (str "<div id=\"root\">" html "</div>")))
+        document (.-document window)
+        !events (atom [])
+        submit! (fn [event]
+                  (swap! !events conj
+                         [(:type event) (or (get-in event [:dom/input :value])
+                                            (get-in event [:dom/form :values]))])
+                  (when (= :dom/submit (:type event))
+                    (doseq [field (interop/collection-seq (.querySelectorAll document "input"))]
+                      (set! (.-value field) ""))))
+        detach! (dom/attach-dom-events! {:root (.querySelector document "#root")
+                                         :set-timeout! set-timeout!
+                                         :clear-timeout! clear-timeout!
+                                         :submit! submit!})]
+    {:!events !events
+     :!scheduled !scheduled
+     :!cleared !cleared
+     :detach! detach!
+     :type! (fn [selector value]
+              (let [field (.querySelector document selector)]
+                (set! (.-value field) value)
+                (.dispatchEvent field (new (.-Event window) "input" #js {:bubbles true}))))
+     :submit-form! (fn [selector]
+                     (.dispatchEvent (.querySelector document selector)
+                                     (new (.-Event window) "submit"
+                                          #js {:bubbles true :cancelable true})))
+     :fire-timers! (fn []
+                     (doseq [{:keys [token f]} @!scheduled]
+                       (when-not (some #(= token %) @!cleared)
+                         (f))))}))
+
+(deftest detaching-stops-dom-events-and-drops-waiting-ones
+  (let [{:keys [!events !scheduled !cleared detach! type! submit-form! fire-timers!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\">"
+                           "<input id=\"a\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\">"
+                           "<input id=\"b\" pavlov-on-input=\"typed\""
+                           " pavlov-input-throttle-ms=\"10\"></form>"))]
+    (type! "#a" "debounced")
+    (type! "#b" "sent")
+    (type! "#b" "throttled")
+    (detach!)
+    (is (= (set (map :token @!scheduled)) (set @!cleared)))
+    (fire-timers!)
+    (type! "#a" "later")
+    (submit-form! "#f")
+    (is (= [[:dom/input "sent"]] @!events))
+    (is (nil? (detach!)) "detaching again does nothing")))
+
+(deftest detaching-leaves-other-listeners-on-the-same-root
+  (let [window (.-window (JSDOM. "<div id=\"root\"><button pavlov-on-click=\"x\"></button></div>"))
+        document (.-document window)
+        !events (atom [])
+        attach! (fn [id]
+                  (dom/attach-dom-events! {:root (.querySelector document "#root")
+                                           :submit! (fn [_] (swap! !events conj id))}))
+        detach-first! (attach! :first)]
+    (attach! :second)
+    (detach-first!)
+    (.click (.querySelector document "button"))
+    (is (= [:second] @!events))))
+
+(deftest waiting-debounced-input-is-sent-once-before-its-forms-submit
+  (let [{:keys [!events type! submit-form! fire-timers!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\">"
+                           "<input id=\"a\" name=\"a\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\">"
+                           "<input id=\"b\" name=\"b\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\"></form>"))
+        expected [[:dom/input "second"]
+                  [:dom/input "first, changed"]
+                  [:dom/submit {:a "first, changed" :b "second"}]]]
+    (type! "#a" "first")
+    (type! "#b" "second")
+    (type! "#a" "first, changed")
+    (is (= [] @!events))
+    (submit-form! "#f")
+    (is (= expected @!events)
+        "in the order they were typed")
+    (fire-timers!)
+    (is (= expected @!events))))
+
+(deftest waiting-throttled-input-is-sent-once-before-its-forms-submit
+  (let [{:keys [!events type! submit-form! fire-timers!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\">"
+                           "<input id=\"a\" name=\"a\" pavlov-on-input=\"typed\""
+                           " pavlov-input-throttle-ms=\"10\"></form>"))
+        expected [[:dom/input "c"]
+                  [:dom/input "cat"]
+                  [:dom/submit {:a "cat"}]]]
+    (run! #(type! "#a" %) ["c" "ca" "cat"])
+    (submit-form! "#f")
+    (is (= expected @!events))
+    (fire-timers!)
+    (is (= expected @!events))))
+
+(deftest submitting-a-form-does-not-send-input-waiting-outside-it
+  (let [{:keys [!events type! submit-form! fire-timers!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\"></form>"
+                           "<form><input id=\"other\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\"></form>"
+                           "<input id=\"loose\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\">"))]
+    (type! "#other" "x")
+    (type! "#loose" "y")
+    (submit-form! "#f")
+    (is (= [[:dom/submit {}]] @!events))
+    (fire-timers!)
+    (is (= 3 (count @!events)))))
+
+(deftest input-placed-outside-its-form-is-sent-before-the-submit
+  (let [{:keys [!events type! submit-form!]}
+        (attach-forms (str "<form id=\"f\" pavlov-on-submit=\"saved\"></form>"
+                           "<input id=\"a\" name=\"a\" form=\"f\" pavlov-on-input=\"typed\""
+                           " pavlov-input-debounce-ms=\"10\">"))]
+    (type! "#a" "x")
+    (submit-form! "#f")
+    (is (= [[:dom/input "x"] [:dom/submit {:a "x"}]] @!events))))
 
 (deftest default-input-translator-includes-minimal-target-identity-for-text-input-events
   (let [document (-> (JSDOM. "<input id=\"task\" name=\"task\" value=\"Buy milk\">")
@@ -1070,8 +1284,8 @@
             :dom/event-name "submit"
              :pavlov-on-submit :task-form/submitted
             :pavlov-form-id "task-form"
-            :dom/form {:values {"task" "Buy milk"
-                                "priority" "high"}}}
+            :dom/form {:values {:task "Buy milk"
+                                :priority "high"}}}
            (submit-translator native-event context)))))
 
 (defn- form-values
@@ -1088,13 +1302,13 @@
              [:dom/form :values]))))
 
 (deftest form-values-put-every-checkbox-in-a-vector
-  (is (= {"consent" []}
+  (is (= {:consent []}
          (form-values "<input type='checkbox' name='consent' value='yes'>"))
       "an unticked checkbox has no value")
-  (is (= {"consent" ["yes"]}
+  (is (= {:consent ["yes"]}
          (form-values "<input type='checkbox' name='consent' value='yes' checked>"))
       "a lone checkbox has the same shape as a group")
-  (is (= {"tag" ["a" "b"]}
+  (is (= {:tag ["a" "b"]}
          (form-values (str "<input type='checkbox' name='tag' value='a' checked>"
                            "<input type='checkbox' name='tag' value='b' checked>"
                            "<input type='checkbox' name='tag' value='c'>")))))
@@ -1106,21 +1320,21 @@
                      "<option value='m' " selected ">M</option>"
                      "<option value='l' " selected ">L</option>"
                      "</select>"))]
-    (is (= {"size" []} (form-values (sizes ""))))
-    (is (= {"size" ["m" "l"]} (form-values (sizes "selected")))))
-  (is (= {"phone" ["555-1" ""]}
+    (is (= {:size []} (form-values (sizes ""))))
+    (is (= {:size ["m" "l"]} (form-values (sizes "selected")))))
+  (is (= {:phone ["555-1" ""]}
          (form-values (str "<input name='phone' value='555-1'>"
                            "<input name='phone' value=''>")))))
 
 (deftest form-values-stay-plain-when-a-name-has-one-value
-  (is (= {"plan" "free"}
+  (is (= {:plan "free"}
          (form-values (str "<input type='radio' name='plan' value='free' checked>"
                            "<input type='radio' name='plan' value='pro'>")))
       "radio buttons share a name but only one can be picked")
   (is (= {}
          (form-values (str "<input type='radio' name='plan' value='free'>"
                            "<input type='radio' name='plan' value='pro'>"))))
-  (is (= {"email" "a@b.c" "notes" "hi" "size" "m"}
+  (is (= {:email "a@b.c" :notes "hi" :size "m"}
          (form-values (str "<input name='email' value='a@b.c'>"
                            "<textarea name='notes'>hi</textarea>"
                            "<select name='size'>"
@@ -1129,7 +1343,7 @@
                            "</select>")))))
 
 (deftest form-values-leave-out-controls-a-browser-would-not-submit
-  (is (= {"email" "a@b.c"}
+  (is (= {:email "a@b.c"}
          (form-values (str "<input name='email' value='a@b.c'>"
                            "<input name='off' value='x' disabled>"
                            "<input type='checkbox' name='off-box' value='x' checked disabled>"
@@ -1138,17 +1352,17 @@
                            "<input type='button' name='helper-2' value='x'>"
                            "<output name='total'>5</output>"
                            "<input value='unnamed'>"))))
-  (is (= {"phone" ["555-2"]}
+  (is (= {:phone ["555-2"]}
          (form-values (str "<input name='phone' value='555-1' disabled>"
                            "<input name='phone' value='555-2'>")))
       "disabling one of several controls should not change the shape"))
 
 (deftest form-values-keep-file-inputs-as-strings
-  (is (= {"cv" ""}
+  (is (= {:cv ""}
          (form-values "<input type='file' name='cv'>"))))
 
 (deftest reset-reports-form-values-in-the-same-shape
-  (is (= {"tag" ["a"]}
+  (is (= {:tag ["a"]}
          (form-values "reset"
                       (str "<input type='checkbox' name='tag' value='a' checked>"
                            "<button name='intent' value='save'>Save</button>")))))
@@ -1178,8 +1392,8 @@
             :dom/event-name "submit"
              :pavlov-on-submit :task-form/submitted
             :pavlov-form-id "task-form"
-            :dom/form {:values {"task" "Buy milk"
-                                "priority" "high"}
+            :dom/form {:values {:task "Buy milk"
+                                :priority "high"}
                        :submitter {:id "save"
                                    :name "intent"
                                    :value "save"}}}
@@ -1301,8 +1515,8 @@
               :dom/event-name "reset"
                :pavlov-on-reset :task-form/reset
               :pavlov-form-id "task-form"
-              :dom/form {:values {"task" "Buy milk"
-                                  "priority" "high"}}}
+              :dom/form {:values {:task "Buy milk"
+                                  :priority "high"}}}
              (translator native-event context))))))
 
 (deftest get-default-translators-includes-keydown-translator-with-pure-data-key-metadata
@@ -1322,7 +1536,8 @@
                                :ctrlKey false
                                :metaKey false
                                :shiftKey true
-                               :repeat true})
+                               :repeat true
+                               :isComposing true})
          context {:dom/event-name "keydown"
                   :pavlov-on-keydown ":task-form/shortcut"
                   :pavlov-shortcut-scope "task-form"
@@ -1346,7 +1561,8 @@
                         :ctrl? false
                         :meta? false
                          :shift? true
-                         :repeat? true}}
+                         :repeat? true
+                         :composing? true}}
              (translator native-event context))))))
 
 (deftest get-default-translators-includes-drag-translator-with-pure-data-drag-metadata

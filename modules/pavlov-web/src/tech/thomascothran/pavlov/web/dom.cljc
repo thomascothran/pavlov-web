@@ -41,13 +41,15 @@
   ([] (make-dom-op-bthread #?(:cljs #(.querySelectorAll js/document %)
                               :clj (constantly nil))))
   ([query-selector]
-   (b/on-any dom-op-event-types
-             (fn [event]
-               (let [failures (dom-op/-run-ops! query-selector event)]
-                 (when (seq failures)
-                   {:request #{{:type :pavlov.web.dom/op-failed
-                                :failures failures}}
-                    :block dom-op-event-types}))))))
+   (b/step
+    (fn [_state event]
+      (let [failures (when event
+                       (dom-op/-run-ops! query-selector event))]
+        [nil (cond-> {:wait-on dom-op-event-types}
+               (seq failures)
+               (assoc :request #{{:type :pavlov.web.dom/op-failed
+                                  :failures failures}}
+                      :block dom-op-event-types))])))))
 
 (defn- copied-on-key
   "Find the copied `pavlov-on-*` attribute key that corresponds to a raw
@@ -66,29 +68,42 @@
               k))
           (keys incoming-event))))
 
-(defn- built-in-raw-dom-event-types
-  []
-  (into #{} (map (comp keyword #(str "dom/" %))) (keys built-in-default-translators)))
-
 (defn make-dom-event-redirect-bthread
-  []
-  (let [dom-event-types (built-in-raw-dom-event-types)]
-    (b/step (fn [_state incoming-event]
-              (let [dom-event-type (some-> incoming-event event/type)
-                    raw-dom-event? (contains? dom-event-types dom-event-type)
-                    pavlov-on-key (when raw-dom-event?
-                                    (copied-on-key incoming-event dom-event-type))
-                    pavlov-event-type (when pavlov-on-key
-                                        (get incoming-event pavlov-on-key))]
-                [::dom-event-redirect
-                 (if (and incoming-event
-                          raw-dom-event?
-                          pavlov-event-type)
-                   {:wait-on dom-event-types
-                    :request #{(assoc incoming-event
-                                      :type
-                                      pavlov-event-type)}}
-                   {:wait-on dom-event-types})])))))
+  "Request the event named by an element's `pavlov-on-<event>` attribute when the
+  raw `:dom/<event>` event occurs, with the same contents.
+
+  `event-names` are the DOM events to redirect, as strings. They default to the
+  events with a built-in translator. To add others, pass the same names here and
+  as `:events` to `attach-dom-events!`, which also needs a translator for each:
+
+  ```clojure
+  (def event-names (conj (:events default-dom-opts) \"pointerdown\"))
+
+  (make-dom-event-redirect-bthread event-names)
+  (attach-dom-events! {:events event-names
+                       :translators {\"pointerdown\" translate-pointerdown}
+                       :submit! submit!})
+  ```"
+  ([]
+   (make-dom-event-redirect-bthread (keys built-in-default-translators)))
+  ([event-names]
+   (let [dom-event-types (into #{} (map #(keyword "dom" %)) event-names)]
+     (b/step (fn [_state incoming-event]
+               (let [dom-event-type (some-> incoming-event event/type)
+                     raw-dom-event? (contains? dom-event-types dom-event-type)
+                     pavlov-on-key (when raw-dom-event?
+                                     (copied-on-key incoming-event dom-event-type))
+                     pavlov-event-type (when pavlov-on-key
+                                         (get incoming-event pavlov-on-key))]
+                 [::dom-event-redirect
+                  (if (and incoming-event
+                           raw-dom-event?
+                           pavlov-event-type)
+                    {:wait-on dom-event-types
+                     :request #{(assoc incoming-event
+                                       :type
+                                       pavlov-event-type)}}
+                    {:wait-on dom-event-types})]))))))
 
 (defn- attr-name-for-event
   [attr-prefix event-name]
@@ -175,6 +190,10 @@
   "Capture events from a `root-node` and submit! them
   to a bprogram.
 
+  Return a function of no arguments that removes the listeners and drops any
+  debounced or throttled event still waiting. Call it before attaching again, for
+  example on hot reload; otherwise each event is submitted twice.
+
   `:translators` and `:prevent-default?` are maps keyed by DOM event name. Each
   is merged over its defaults, so an entry replaces only the rule for that
   event. To allow the browser's default action for `submit`, `dragover`, or
@@ -191,28 +210,37 @@
         resolve (if (contains? opts :resolve)
                   (get opts :resolve)
                   (partial default-resolve-from-attributes attr-prefix))
-        event-scheduler! (scheduler/make-event-scheduler
-                          {:set-timeout! (get opts' :set-timeout!)
-                           :clear-timeout! (get opts' :clear-timeout!)
-                           :attr-prefix attr-prefix})
+        event-scheduler (scheduler/make-event-scheduler
+                         {:set-timeout! (get opts' :set-timeout!)
+                          :clear-timeout! (get opts' :clear-timeout!)
+                          :attr-prefix attr-prefix})
+        schedule! (get event-scheduler :schedule!)
+        cancel-waiting! (get event-scheduler :cancel!)
         translators (merge (get default-dom-opts :translators)
                            (get opts' :translators))
         prevent-default-rules (merge (get default-dom-opts :prevent-default?)
                                      (get opts' :prevent-default?))]
     #?(:cljs
-       (doseq [event-name (get opts' :events)]
-         (.addEventListener
-          root-node
-          event-name
-          (fn [native-event]
-            (when-let [context (resolve native-event)]
-              (when-let [translator (get translators event-name)]
-                (let [dom-event-type (get context :dom/event-name)
-                      prevent-default? (get prevent-default-rules dom-event-type)]
-                  (when (and prevent-default?
-                             (prevent-default? native-event))
-                    (.preventDefault native-event))
-                  (event-scheduler! {:native-event native-event
-                                     :context context
-                                     :translator translator
-                                     :submit! submit!}))))))))))
+       (let [make-handler
+             (fn [event-name]
+               (fn [native-event]
+                 (when-let [context (resolve native-event)]
+                   (when-let [translator (get translators event-name)]
+                     (let [dom-event-type (get context :dom/event-name)
+                           prevent-default? (get prevent-default-rules dom-event-type)]
+                       (when (and prevent-default?
+                                  (prevent-default? native-event))
+                         (.preventDefault native-event))
+                       (schedule! {:native-event native-event
+                                   :context context
+                                   :translator translator
+                                   :submit! submit!}))))))
+             listeners (mapv (fn [event-name] [event-name (make-handler event-name)])
+                             (get opts' :events))]
+         (doseq [[event-name handler] listeners]
+           (.addEventListener root-node event-name handler))
+         (fn detach! []
+           (doseq [[event-name handler] listeners]
+             (.removeEventListener root-node event-name handler))
+           (cancel-waiting!)))
+       :clj nil)))

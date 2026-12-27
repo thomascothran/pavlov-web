@@ -78,13 +78,19 @@ function recordSockets() {
   });
 }
 
-async function withPage(pathname, run) {
+// The pages send a heartbeat every 20 seconds, too slow to wait for.
+function speedUpHeartbeats() {
+  const setRealInterval = window.setInterval.bind(window);
+  window.setInterval = (callback, ms) => setRealInterval(callback, ms === 20_000 ? 500 : ms);
+}
+
+async function withPage(pathname, run, ...scripts) {
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage();
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    await page.evaluateOnNewDocument(recordSockets);
+    for (const script of [recordSockets, ...scripts]) await page.evaluateOnNewDocument(script);
     await page.goto(baseUrl + pathname, { waitUntil: "domcontentloaded" });
     await run(page);
     assert.deepEqual(pageErrors, []);
@@ -164,6 +170,23 @@ for (const { name, suffix } of compilers) {
         await waitForText(page, "#browser-only-initialize-button", "initialized");
       }));
 
+    test("a page reconnects only when the server goes silent", () =>
+      withPage(
+        `/browser-only${suffix}`,
+        async (page) => {
+          await waitForConnection(page);
+          await sleep(2_000);
+          assert.equal(await page.evaluate(() => window.appSockets.length), 1);
+          // The socket stays open, but nothing arrives any more.
+          await page.evaluate(() => {
+            window.appSockets[0].onmessage = null;
+          });
+          await page.waitForFunction(() => window.appSockets.length === 2, { timeout: 5_000 });
+          await waitForConnection(page);
+        },
+        speedUpHeartbeats,
+      ));
+
     test("a cell click reaches every visitor", () =>
       openGame(suffix, (page) =>
         openGame(suffix, async (otherPage) => {
@@ -182,6 +205,18 @@ for (const { name, suffix } of compilers) {
           "#sign-up-status",
           "a@b.c joined the free plan. Topics: news, events. Newsletter: no.",
         );
+      }));
+
+    test("a form the server rejects is not shown as saved", () =>
+      withPage(`/sign-up${suffix}`, async (page) => {
+        await page.setRequestInterception(true);
+        page.on("request", (request) =>
+          request.url().endsWith("/sign-up/submissions")
+            ? request.respond({ status: 500, contentType: "application/json", body: '{"message":"Oops"}' })
+            : request.continue(),
+        );
+        await page.click("#sign-up-button");
+        await waitForText(page, "#sign-up-status", "Could not sign up.");
       }));
 
     test("a failed DOM op does not stop later ones", () =>

@@ -16,6 +16,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [_event] nil)
                     :make-transport (fn [_opts]
                                       fake-transport)})]
@@ -37,7 +38,7 @@
     (is (= 1 @!connect-calls)
         "start! should connect once and repeated start! calls should not duplicate the connection start")))
 
-(defn- check-payloads-pass-through-unchanged!
+(defn- check-payloads-are-edn!
   "Send and receive through the real transport, faking only the socket."
   [codec-opts]
   (let [!sent-payloads (atom [])
@@ -49,6 +50,7 @@
         {:keys [bridge-bthread start! cleanup!]}
         (connection/make-browser-websocket-connection!
          (merge {:ws-path "/ws"
+                 :random (constantly 1)
                  :submit! (fn [event]
                             (swap! !submitted-events conj event))
                  :make-transport (fn [opts]
@@ -61,21 +63,21 @@
     (b/notify! bridge-bthread nil)
     (b/notify! bridge-bthread {:type :pavlov.web.server/connected})
     (b/notify! bridge-bthread {:type :pavlov.web.server/send-event
-                               :event "outbound"})
-    (is (= ["outbound"] @!sent-payloads))
+                               :event {:values {:email "a"}}})
+    (is (= ["{:values {:email \"a\"}}"] @!sent-payloads))
 
-    (.onmessage socket #js {:data "inbound"})
+    (.onmessage socket #js {:data "{:type :task/created :tags #{\"a\"}}"})
     (is (= [{:type :pavlov.web.server/connected}
             {:type :pavlov.web.server/event-received
-             :event "inbound"}]
+             :event {:type :task/created :tags #{"a"}}}]
            @!submitted-events))
     (cleanup!)))
 
 (deftest omitted-codec-uses-the-transport-defaults
-  (check-payloads-pass-through-unchanged! {}))
+  (check-payloads-are-edn! {}))
 
 (deftest nil-codec-uses-the-transport-defaults
-  (check-payloads-pass-through-unchanged! {:encode nil :decode nil}))
+  (check-payloads-are-edn! {:encode nil :decode nil}))
 
 (deftest cleanup-before-explicit-start-makes-later-start-terminal
   (let [!connect-calls (atom 0)
@@ -88,6 +90,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [_event] nil)
                     :make-transport (fn [_opts]
                                       fake-transport)})]
@@ -117,6 +120,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -176,6 +180,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -233,6 +238,7 @@
                         :decode identity}
         _lifecycle (connection/make-browser-websocket-connection!
                     {:ws-path "/ws"
+                     :random (constantly 1)
                      :submit! (fn [event]
                                 (swap! !submitted-events conj event))
                      :make-transport (fn [opts]
@@ -286,6 +292,7 @@
                         :decode identity}
         _lifecycle (connection/make-browser-websocket-connection!
                     {:ws-path "/ws"
+                     :random (constantly 1)
                      :submit! (fn [event]
                                 (swap! !submitted-events conj event))
                      :make-transport (fn [opts]
@@ -360,6 +367,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -419,6 +427,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -488,6 +497,7 @@
                         :decode identity}
         _lifecycle (connection/make-browser-websocket-connection!
                     {:ws-path "/ws"
+                     :random (constantly 1)
                      :submit! (fn [event]
                                 (swap! !submitted-events conj event))
                      :make-transport (fn [opts]
@@ -538,6 +548,7 @@
                         :decode identity}
         lifecycle (connection/make-browser-websocket-connection!
                    {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
                     :make-transport (fn [opts]
@@ -598,6 +609,7 @@
                         :decode identity}
         _lifecycle (connection/make-browser-websocket-connection!
                     {:ws-path "/ws"
+                     :random (constantly 1)
                      :submit! (fn [_event] nil)
                      :make-transport (fn [_opts]
                                        fake-transport)
@@ -646,8 +658,11 @@
             :!submitted-events !submitted-events}
            (connection/make-browser-websocket-connection!
             (merge {:ws-path "/ws"
+                    :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
+                    :encode identity
+                    :decode identity
                     :make-transport (fn [transport-opts]
                                       (websocket/make-browser-websocket-transport
                                        (assoc transport-opts :websocket-factory
@@ -685,6 +700,104 @@
     (lose-socket! (last @!sockets))
     (is (= 250 (:delay-ms (last @!timeouts)))
         "a successful connection should start the delays again")))
+
+(defn- make-heartbeat-connection!
+  "Also return `:end-interval!`, which ends the newest heartbeat interval unless
+  it was cleared, and `:!sent`, the payloads sent by every socket."
+  []
+  (let [!intervals (atom [])
+        !cleared (atom #{})
+        !sent (atom [])
+        connection (make-connection-with-fake-sockets!
+                    {:heartbeat-interval-ms 10
+                     :set-interval! (fn [callback _interval-ms]
+                                      (swap! !intervals conj callback)
+                                      (count @!intervals))
+                     :clear-interval! #(swap! !cleared conj %)})]
+    (assoc connection
+           :!sent !sent
+           :end-interval! (fn []
+                            (when-not (contains? @!cleared (count @!intervals))
+                              ((last @!intervals))))
+           :open! (fn []
+                    (let [socket (last @(:!sockets connection))]
+                      (set! (.-send socket) #(swap! !sent conj %))
+                      (open-socket! socket))))))
+
+(def heartbeat-event {:type server/heartbeat-type})
+
+(deftest a-silent-heartbeat-interval-disconnects-and-reconnects
+  (let [{:keys [start! open! end-interval! !sockets !timeouts !submitted-events !sent]}
+        (make-heartbeat-connection!)]
+    (start!)
+    (open!)
+    (end-interval!)
+    (is (= [heartbeat-event] @!sent))
+    (is (= [{:type :pavlov.web.server/connected}] @!submitted-events)
+        "the server has had no heartbeat to answer yet")
+
+    (end-interval!)
+    (is (= [heartbeat-event] @!sent))
+    (is (= 1 (.-closeCalls (first @!sockets))))
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/disconnected}]
+           @!submitted-events))
+    (is (= [250] (mapv :delay-ms @!timeouts)))
+    (end-interval!)
+    (is (= 1 (count @!timeouts))
+        "heartbeats stop until the next connection")
+
+    ((:callback (last @!timeouts)))
+    (open!)
+    (end-interval!)
+    (is (= [heartbeat-event heartbeat-event] @!sent)
+        "the new connection starts afresh")
+    (is (= :pavlov.web.server/connected (:type (last @!submitted-events))))))
+
+(deftest any-message-from-the-server-keeps-the-connection
+  (let [{:keys [start! open! end-interval! !sockets !submitted-events !sent]}
+        (make-heartbeat-connection!)]
+    (start!)
+    (open!)
+    (end-interval!)
+    (.onmessage (first @!sockets) #js {:data heartbeat-event})
+    (end-interval!)
+    (.onmessage (first @!sockets) #js {:data {:type :task/created}})
+    (end-interval!)
+    (is (= 3 (count @!sent)))
+    (is (= [{:type :pavlov.web.server/connected}
+            {:type :pavlov.web.server/event-received
+             :event {:type :task/created}}]
+           @!submitted-events)
+        "heartbeats are not reported to the program")
+    (end-interval!)
+    (is (= :pavlov.web.server/disconnected (:type (last @!submitted-events)))
+        "one message counts for one interval only")))
+
+(defn- first-reconnect-delay-ms
+  [random]
+  (let [{:keys [start! !sockets !timeouts]}
+        (make-connection-with-fake-sockets! {:random random
+                                             :reconnect-delays-ms [1000]})]
+    (start!)
+    (lose-socket! (first @!sockets))
+    (:delay-ms (first @!timeouts))))
+
+(deftest reconnect-delays-vary-between-half-and-all-of-the-configured-delay
+  (is (= 500 (first-reconnect-delay-ms (constantly 0))))
+  (is (= 750 (first-reconnect-delay-ms (constantly 0.5)))))
+
+(deftest reconnect-delays-are-random-by-default
+  (is (< 1 (count (set (repeatedly 20 #(first-reconnect-delay-ms nil)))))))
+
+(deftest a-full-url-replaces-the-address-of-the-page
+  (let [!url (atom nil)
+        make-transport (fn [opts]
+                         (reset! !url (:url opts))
+                         {:connect! (fn []) :send! (fn [_]) :close! (fn [])})]
+    (connection/make-browser-websocket-connection!
+     {:url "wss://api.example.test/ws" :make-transport make-transport})
+    (is (= "wss://api.example.test/ws" @!url))))
 
 (defn- make-page-connection! []
   (let [!hide (atom nil)

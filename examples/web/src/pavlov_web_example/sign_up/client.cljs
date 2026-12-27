@@ -26,8 +26,17 @@
                                   "accept" "application/json"}
                     :body (js/JSON.stringify (clj->js values))}
    :in-flight-event-type :sign-up/saving
-   :response-event-type :sign-up/saved
+   :response-event-type :sign-up/save-response
    :error-event-type :sign-up/save-failed})
+
+(def ^:private failure-text "Could not sign up.")
+
+(defn- response-text
+  "The server replied, but it may have rejected the form."
+  [{:keys [ok body]}]
+  (if ok
+    (:message body)
+    failure-text))
 
 (defn- on-event
   "Bthread that requests `(f event)` each time an event of `event-type` occurs."
@@ -47,10 +56,10 @@
                    #(save-event (get-in % [:dom/form :values])))
    :show-saving (on-event :sign-up/saving
                           (fn [_event] (set-status-event "Saving...")))
-   :show-saved (on-event :sign-up/saved
-                         #(set-status-event (get-in % [:body :message])))
+   :show-response (on-event :sign-up/save-response
+                            #(set-status-event (response-text %)))
    :show-failure (on-event :sign-up/save-failed
-                           (fn [_event] (set-status-event "Could not sign up.")))})
+                           (fn [_event] (set-status-event failure-text)))})
 
 (defn init!
   []

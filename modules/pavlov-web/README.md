@@ -36,17 +36,42 @@ starts Fetch and reports response/error events to its originating program. The
 handler does not submit pending events itself. Pending state participates in
 normal event selection; it can still be blocked by another bthread.
 
-Responses contain `:request/id`, `:status`, `:ok`, `:headers`, and a JSON-decoded
-`:body`. HTTP error statuses remain response events. Network failures,
-synchronous Fetch exceptions, and JSON parsing failures become error events.
+Every HTTP reply is a response event, including a 500 with an HTML page, so
+check `:ok` before treating a request as successful:
+
+| Reply | Event | Contents, besides `:request/id` |
+| --- | --- | --- |
+| JSON | response | `:status`, `:ok`, `:headers`, and the parsed `:body` |
+| Other text, such as HTML | response | the same, but `:body` is a string |
+| Empty, such as a 204 | response | the same, but `:body` is `nil` |
+| Labelled as JSON, but does not parse | error | `:error`, `:status`, `:headers` |
+| None: no connection, or cancelled | error | `:error` |
+
+`:error` has a `:name` and a `:message`. The name is `"AbortError"` when a
+request is cancelled with `AbortController` and no reason is given.
+
 Fetch options pass through unchanged: use native JavaScript options with browser
 Fetch. Cancellation, retries, and late-completion handling remain caller-owned.
 
-**Migration:** `make-fetch-bthread` now accepts zero arguments only. Remove the
-old submit/Fetch constructor arguments and register the IO handler separately. `make-fetch-fn` retains the legacy
-explicit-submit subscriber contract, including directly submitted pending state.
-Do not install both the legacy subscriber and the new IO path for the same
-requests, or pair the legacy subscriber with the pending-state bthread.
+`make-fetch-fn` is an older alternative: a subscriber that takes an explicit
+submit function and submits the pending event itself. Do not use it together with
+`make-fetch-handler` or `make-fetch-bthread` for the same requests.
+
+## Form values
+
+`submit` and `reset` events have the form's values under
+`[:dom/form :values]`, as a map from field name to value:
+
+```clojure
+{:email "a@b.c" :first-name "Ada" :topic ["news" "events"]}
+```
+
+- Field names become keywords. Use names such as `first-name`. A name with a
+  space or brackets, such as `first name` or `user[email]`, is not a valid
+  keyword, and the server cannot read a message that contains one.
+- What the user typed or picked is always a string.
+- The value is a vector for every checkbox, for `<select multiple>`, and for a
+  name shared by several controls, except radio buttons.
 
 ## Sending events to the server
 
@@ -88,8 +113,63 @@ event; for that, have the server reply.
 To keep events while offline, see `make-forward-events-bthread` in the
 [example app](../../examples/web/src/pavlov_web_example/client/runtime.cljs).
 
-**Migration:** sends used to be blocked while disconnected. They now fail with
-the reason `:disconnected`.
+## Reading events from the browser
+
+Events are sent as EDN in both directions. Pass `:encode` and `:decode` to
+`make-browser-websocket-connection!` and `make-ring-websocket-adapter` to use
+another format.
+
+On the server, check each event before acting on it, because a client can send
+anything. We suggest a [Malli](https://github.com/metosin/malli) schema.
+
+If you have Squint clients, the schema can also restore keywords. Squint has no
+keywords, only strings. Map keys arrive as keywords from both compilers, but
+keyword values do not:
+
+```clojure
+{:type :task/save  :status :done}    ; from ClojureScript
+{:type "task/save" :status "done"}   ; from Squint
+```
+
+Malli's JSON transformer turns strings into keywords where the schema has a
+keyword, and leaves keywords alone, so one schema works for both:
+
+```clojure
+(require '[malli.core :as m]
+         '[malli.transform :as mt])
+
+(def client-event
+  [:multi {:dispatch (comp keyword :type)}
+   [:task/save [:map
+                [:type :keyword]
+                [:status [:enum :open :done]]]]])
+
+(def decode-event
+  (m/decoder client-event
+             (mt/transformer mt/json-transformer
+                             mt/strip-extra-keys-transformer)))
+
+(def valid-event? (m/validator client-event))
+```
+
+Pavlov Web does not depend on Malli. The example app shows a complete version in
+[client_events.clj](../../examples/web/src/pavlov_web_example/client_events.clj).
+
+## Detecting dead connections
+
+When a network drops, the browser can keep a WebSocket open for minutes without
+noticing. To find out sooner, pass `:heartbeat-interval-ms` to
+`make-browser-websocket-connection!`. It is off by default.
+
+The browser then sends a heartbeat each interval, and the server answers it. If
+nothing at all arrives before the next heartbeat is due, the browser closes the
+connection, the program gets `:pavlov.web.server/disconnected`, and reconnecting
+starts as usual. With an interval of 20 seconds, a dead connection is noticed
+within about 40.
+
+`make-ring-websocket-adapter` answers heartbeats. A server that does not use it
+must answer each `{:type :pavlov.web.server/heartbeat}` with the same event.
+Otherwise a quiet page keeps reconnecting. Programs do not see heartbeats.
 
 ## Logging messages
 

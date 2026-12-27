@@ -1,5 +1,6 @@
 (ns tech.thomascothran.pavlov.web.server.websocket
-  (:require [tech.thomascothran.pavlov.web.server :as server]))
+  (:require [cljs.reader :as reader]
+            [tech.thomascothran.pavlov.web.server :as server]))
 
 (defn- warn
   [& args]
@@ -17,7 +18,7 @@
 
 (defn- submit-received! [submit-event! decode raw-payload]
   (let [event (decode raw-payload)]
-    (when-not (= server/heartbeat-type (:type event))
+    (when-not (server/heartbeat? event)
       (submit-event! {:type :pavlov.web.server/event-received
                       :event event}))))
 
@@ -45,8 +46,12 @@
     controlled setup.
   - `:websocket-factory` function of `[url protocols]` used to create the
     browser websocket, defaulting to `js/WebSocket`.
-  - `:encode` outbound payload encoder stored on the returned transport map.
-  - `:decode` inbound payload decoder stored on the returned transport map.
+  - `:encode` outbound payload encoder stored on the returned transport map. It
+    defaults to `pr-str`.
+  - `:decode` inbound payload decoder stored on the returned transport map. It
+    defaults to reading EDN.
+  - `:on-message!` function of no arguments, called for each message that
+    arrives, including heartbeats, which are not submitted as events.
 
   The returned map provides `:connect!`, `:send!`, `:close!`, `:encode`, and
   `:decode`. `:connect!` creates the websocket and wires its open, message, and
@@ -60,10 +65,11 @@
       :protocols #js [\"pavlov\"]
       :encode js/JSON.stringify
       :decode js/JSON.parse})`"
-  [{:keys [url protocols websocket !websocket submit-event! websocket-factory encode decode]
-       :or {encode identity
-            decode identity
+  [{:keys [url protocols websocket !websocket submit-event! on-message! websocket-factory encode decode]
+       :or {encode pr-str
+            decode reader/read-string
             submit-event! (fn [_] nil)
+            on-message! (fn [] nil)
             websocket-factory default-websocket-factory}}]
   (let [!socket (or !websocket (atom websocket))
         !generation (atom 0)
@@ -100,6 +106,7 @@
                       (set! (.-onmessage socket)
                             (fn [event]
                               (when (current-generation?)
+                                (on-message!)
                                 (submit-received! submit-event! decode (.-data event)))))
                       (set! (.-onerror socket)
                             (fn [event]

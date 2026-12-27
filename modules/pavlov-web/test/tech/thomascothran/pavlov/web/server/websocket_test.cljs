@@ -38,12 +38,12 @@
     (when-let [onopen (.-onopen fake-socket)]
       (onopen))
     (when-let [onmessage (.-onmessage fake-socket)]
-      (onmessage #js {:data "raw inbound payload"}))
+      (onmessage #js {:data "{:type :task/created}"}))
     (when-let [onclose (.-onclose fake-socket)]
        (onclose))
     (is (= [{:type :pavlov.web.server/connected}
             {:type :pavlov.web.server/event-received
-             :event "raw inbound payload"}
+             :event {:type :task/created}}
             {:type :pavlov.web.server/disconnected}]
            @!submitted-events))))
 

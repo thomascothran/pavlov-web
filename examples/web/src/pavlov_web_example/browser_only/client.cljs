@@ -16,14 +16,16 @@
 
 (defn- make-page-bthreads []
   (merge {:mirror-input
-          (b/on-any #{:browser-only/input
-                      :browser-only/reset}
-                    (fn [event]
-                      {:request #{{:type :pavlov.web.dom/op
-                                   :selector status-selector
-                                   :kind :set
-                                   :member "textContent"
-                                   :value (status-text event)}}}))}
+          (b/step
+           (fn [_state event]
+             [nil (cond-> {:wait-on #{:browser-only/input
+                                      :browser-only/reset}}
+                    (#{:browser-only/input :browser-only/reset} (:type event))
+                    (assoc :request #{{:type :pavlov.web.dom/op
+                                       :selector status-selector
+                                       :kind :set
+                                       :member "textContent"
+                                       :value (status-text event)}}))]))}
          (datagrid.in-memory/make-bthreads)))
 
 (defn init!

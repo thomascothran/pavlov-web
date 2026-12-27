@@ -1,5 +1,5 @@
 (ns pavlov-web-example.browser-only.websocket
-  (:require [clojure.edn :as edn]
+  (:require [pavlov-web-example.client-events :as client-events]
             [ring.websocket]
             [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.server :as server]
@@ -12,6 +12,11 @@
    :member "textContent"
    :value "initialized"})
 
+(def ^:private parse-client-event
+  (client-events/make-parser
+   [:multi {:dispatch client-events/event-type}
+    [:browser-only/initialize-clicked [:map [:type :keyword]]]]))
+
 (defn- unwrap-server-event [event]
   (if (= :pavlov.web.server/event-received (:type event))
     (:event event)
@@ -19,14 +24,13 @@
 
 (defn make-bthreads []
   {:initialize-clicked->send-event
-   (b/on-any #{:browser-only/initialize-clicked
-               :pavlov.web.server/event-received}
-             (fn [event]
-               ;; Squint has no keywords, so its clients send strings.
-               (when (= :browser-only/initialize-clicked
-                        (keyword (:type (unwrap-server-event event))))
-                 {:request #{{:type :pavlov.web.server/send-event
-                              :event initialize-button-text-event}}})))} )
+   (b/step
+    (fn [_state event]
+      [nil (cond-> {:wait-on #{:browser-only/initialize-clicked
+                               :pavlov.web.server/event-received}}
+             (parse-client-event (unwrap-server-event event))
+             (assoc :request #{{:type :pavlov.web.server/send-event
+                                :event initialize-button-text-event}}))]))})
 
 (defn handler
   [_request]
@@ -43,9 +47,7 @@
         ring-adapter (ring-websocket/make-ring-websocket-adapter
                       {:submit-event! submit-event!
                        :send-websocket! (fn [websocket payload]
-                                          (ring.websocket/send websocket payload))
-                       :encode pr-str
-                       :decode edn/read-string})
+                                          (ring.websocket/send websocket payload))})
         listener (:listener ring-adapter)]
     (reset! bridge (server/make-server-bridge-bthread submit-event!
                                                       (:bridge-opts ring-adapter)))

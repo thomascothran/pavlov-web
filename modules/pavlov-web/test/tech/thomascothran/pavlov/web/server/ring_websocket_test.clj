@@ -1,5 +1,6 @@
 (ns tech.thomascothran.pavlov.web.server.ring-websocket-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.edn :as edn]
+            [clojure.test :refer [deftest is testing]]
             [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.server :as server]
             [tech.thomascothran.pavlov.web.server.ring-websocket :as ring-websocket]))
@@ -127,6 +128,64 @@
     (is (= []
            @!submitted-events)
         "transport heartbeats should be consumed below app-level event semantics")))
+
+(defn- receive
+  "Deliver `event` to an adapter made with `opts`. Return what it submitted,
+  sent and reported as errors."
+  [opts event]
+  (let [!submitted (atom [])
+        !sent (atom [])
+        !errors (atom [])
+        {:keys [listener]} (ring-websocket/make-ring-websocket-adapter
+                            (merge {:submit-event! #(swap! !submitted conj %)
+                                    :send-websocket! #(swap! !sent conj [%1 %2])
+                                    :on-error! #(swap! !errors conj [%1 (ex-message %2)])
+                                    :encode (fn [event] [:encoded event])}
+                                   opts))]
+    ((:on-message listener) :socket (pr-str event))
+    {:submitted @!submitted :sent @!sent :errors @!errors}))
+
+(deftest ring-adapter-sends-and-receives-edn-by-default
+  (doseq [codec [{} {:encode nil :decode nil}]]
+    (let [!submitted (atom [])
+          !sent (atom [])
+          {:keys [listener bridge-opts]}
+          (ring-websocket/make-ring-websocket-adapter
+           (merge {:submit-event! #(swap! !submitted conj %)
+                   :send-websocket! (fn [_websocket payload]
+                                      (swap! !sent conj payload))}
+                  codec))
+          bridge (server/make-server-bridge-bthread nil bridge-opts)]
+      (b/notify! bridge nil)
+      ((:on-open listener) :socket)
+      (b/notify! bridge {:type :pavlov.web.server/connected})
+      (b/notify! bridge {:type :pavlov.web.server/send-event
+                         :event {:type :task/created}})
+      ((:on-message listener) :socket "{:type :task/create :values {:email \"a\"}}")
+      ((:on-message listener) :socket "{:type :pavlov.web.server/heartbeat}")
+      (is (= ["{:type :task/created}"
+              "{:type :pavlov.web.server/heartbeat}"]
+             (map #(pr-str (edn/read-string %)) @!sent)))
+      (is (= {:type :pavlov.web.server/event-received
+              :event {:type :task/create :values {:email "a"}}}
+             (last @!submitted))))))
+
+(deftest ring-adapter-answers-heartbeats
+  (doseq [type [:pavlov.web.server/heartbeat
+                ;; Squint has no keywords, so its clients send strings.
+                "pavlov.web.server/heartbeat"]]
+    (is (= {:submitted []
+            :sent [[:socket [:encoded {:type :pavlov.web.server/heartbeat}]]]
+            :errors []}
+           (receive {} {:type type})))))
+
+(deftest ring-adapter-answers-only-heartbeats
+  (is (= [] (:sent (receive {} {:type :task/create})))))
+
+(deftest ring-adapter-reports-a-failed-heartbeat-answer
+  (is (= {:submitted [] :sent [] :errors [[:socket "closed"]]}
+         (receive {:send-websocket! (fn [_ _] (throw (ex-info "closed" {})))}
+                  {:type :pavlov.web.server/heartbeat}))))
 
 (deftest make-ring-websocket-adapter-on-close-submits-disconnected-and-clears-captured-websocket
   (let [fake-websocket-handle {:websocket/id "fake-ws"}

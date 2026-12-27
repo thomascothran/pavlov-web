@@ -16,6 +16,9 @@
 
 #?(:cljs
    (defn- reorder-children!
+     "Put the children named by `child-ids` in that order, in the places those
+     same children hold now. Everything else in `dom-node` stays where it is.
+     IDs that match no child are ignored."
      [dom-node child-ids]
      (let [children (interop/collection-seq (.-children dom-node))
            children-by-id (reduce (fn [acc child]
@@ -25,10 +28,21 @@
                                         acc)))
                                   {}
                                   children)
-           ordered-children (keep children-by-id child-ids)]
-       (call-member! dom-node
-                     "replaceChildren"
-                     ordered-children))))
+           ordered-children (vec (keep #(get children-by-id %) (distinct child-ids)))
+           listed (set ordered-children)
+           places (filterv #(contains? listed %) children)
+           moves (into []
+                       (remove (fn [[place child]] (identical? place child)))
+                       (map vector places ordered-children))
+           ;; Mark every place before moving anything, because each move takes a
+           ;; child out of another place.
+           marked-moves (mapv (fn [[place child]]
+                                (let [marker (.createComment (.-ownerDocument dom-node) "")]
+                                  (.insertBefore dom-node marker place)
+                                  [marker child]))
+                              moves)]
+       (doseq [[marker child] marked-moves]
+         (.replaceChild dom-node child marker)))))
 
 #?(:cljs
    (defn- query-dom-nodes
@@ -36,6 +50,15 @@
      (if selector
        (interop/collection-seq (query-selector selector))
        [])))
+
+#?(:cljs
+   (defn- check-known!
+     "Throw unless `value` is one of `known`, so that a typo is reported."
+     [description known value]
+     (when-not (contains? known value)
+       (throw (js/Error. (str "Unknown " description ": " (pr-str value)))))))
+
+(def ^:private node-op-kinds #{:set :call :reorder-children})
 
 #?(:cljs
    (defn- run-node-op!
@@ -51,12 +74,12 @@
        (case kind
          :set (unchecked-set dom-node member value)
          :call (call-member! dom-node member args)
-         :reorder-children (reorder-children! dom-node child-ids)
-         nil))))
+         :reorder-children (reorder-children! dom-node child-ids)))))
 
 #?(:cljs
    (defn- apply-local-mutation!
      [fragment op]
+     (check-known! "DOM op kind" node-op-kinds (get op :kind))
      (doseq [dom-node (query-dom-nodes #(.querySelectorAll fragment %) (get op :local-selector))]
        (run-node-op! dom-node op))))
 
@@ -65,12 +88,13 @@
      [query-selector fragment attach]
      (let [selector (get attach :selector)
            position (get attach :position :append)]
+       (check-known! "attach position" #{:append :prepend :replace-children} position)
        (doseq [dom-node (query-dom-nodes query-selector selector)]
          (let [fragment' (.cloneNode fragment true)]
            (case position
              :prepend (call-member! dom-node "prepend" [fragment'])
              :replace-children (call-member! dom-node "replaceChildren" [fragment'])
-             (call-member! dom-node "append" [fragment'])))))))
+             :append (call-member! dom-node "append" [fragment'])))))))
 
 #?(:cljs
    (defn- instantiate-fragment!
@@ -80,12 +104,12 @@
            source-selector (get source :selector)
            mutations (get op :mutations [])
            attach (get op :attach)]
-       (when (= :template source-kind)
-         (doseq [template-node (query-dom-nodes query-selector source-selector)]
-           (let [fragment (.cloneNode (.-content template-node) true)]
-             (doseq [mutation mutations]
-               (apply-local-mutation! fragment mutation))
-             (attach-fragment! query-selector fragment attach)))))))
+       (check-known! "fragment source kind" #{:template} source-kind)
+       (doseq [template-node (query-dom-nodes query-selector source-selector)]
+         (let [fragment (.cloneNode (.-content template-node) true)]
+           (doseq [mutation mutations]
+             (apply-local-mutation! fragment mutation))
+           (attach-fragment! query-selector fragment attach))))))
 
 (defn -run-op!
   [query-selector event]
@@ -94,8 +118,9 @@
            kind (get event :kind)]
        (if (= :instantiate-fragment kind)
          (instantiate-fragment! query-selector event)
-         (doseq [dom-node (query-dom-nodes query-selector selector)]
-           (run-node-op! dom-node event))))
+         (do (check-known! "DOM op kind" node-op-kinds kind)
+             (doseq [dom-node (query-dom-nodes query-selector selector)]
+               (run-node-op! dom-node event)))))
      :clj nil))
 
 (defn- event->ops

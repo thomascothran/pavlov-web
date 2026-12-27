@@ -32,6 +32,24 @@
                          :forwarded-events #{:runtime-test/send}}
                         opts)))
 
+(deftest cleanup-closes-the-connection-and-stops-dom-events
+  (with-runtime-dom
+    (fn [document _window]
+      (let [!submitted (atom [])
+            !closed (atom 0)
+            {:keys [cleanup!]}
+            (init-runtime! document
+                           {:make-connection (fn [_opts]
+                                               {:cleanup! #(swap! !closed inc)})
+                            :submit-event! (fn [_program event]
+                                             (swap! !submitted conj (:type event)))})
+            click! #(.click (.querySelector document "#send"))]
+        (click!)
+        (cleanup!)
+        (click!)
+        (is (= 1 @!closed))
+        (is (= [:dom/click] @!submitted))))))
+
 (deftest init-delegates-websocket-lifecycle-to-connection-manager
   (with-runtime-dom
     (fn [document _window]
@@ -262,10 +280,12 @@
          (with-runtime-dom
            (fn [_document _window]
              (let [!events (atom [])
-                   page-bthread (b/on-any #{:runtime-test/page-input}
-                                          (fn [event]
-                                            {:request #{{:type :runtime-test/page-output
-                                                         :source (:source event)}}}))
+                   page-bthread (b/step
+                                 (fn [_state event]
+                                   [nil (cond-> {:wait-on #{:runtime-test/page-input}}
+                                          (= :runtime-test/page-input (:type event))
+                                          (assoc :request #{{:type :runtime-test/page-output
+                                                             :source (:source event)}}))]))
                    program (runtime/make-bridged-program!
                             {:query-selector (fn [_selector]
                                                #js [])

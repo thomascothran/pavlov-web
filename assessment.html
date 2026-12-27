@@ -42,20 +42,23 @@
 <main>
 
 <h1>pavlov-web assessment</h1>
-<p class="meta">Reviewed 23 December 2026 at commit <code>69b062b</code>. Updated 25 December 2026 at <code>7710c40</code>, after findings 1 to 12 were fixed. Covers the library in <code>modules/pavlov-web</code>, the example app, the tests, and the build and release setup.</p>
+<p class="meta">Reviewed 23 December 2026 at commit <code>69b062b</code>. Updated 25 December 2026 at <code>7710c40</code>, after findings 1 to 12 were fixed. Order of work revised 26 December 2026, after those fixes were squash merged into <code>master</code> as <code>8ba608e</code>. Covers the library in <code>modules/pavlov-web</code>, the example app, the tests, and the build and release setup.</p>
 
 <h2 id="verdict">Verdict</h2>
-<p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. Findings 13 to 20 are still open; none of them is critical or high.</p>
+<p><strong>The bugs that broke normal use are fixed.</strong> All four critical and all eight high findings are done, each with tests that failed first. So are findings 13 to 19. The findings still open are below; none of them is critical or high.</p>
 <p><strong>CI now runs the example app in Chrome</strong>, on the optimized ClojureScript build and the Squint build. Most of the fixed bugs had passed every existing test, because the fakes behaved differently from a browser. Against the original library and game server, 9 of the 15 browser tests fail.</p>
 <p><strong>It still needs work before real use:</strong> the open findings below, documentation, and the release process.</p>
 
 <h2 id="order">Suggested order of work</h2>
+<p>The library is pre-alpha and has no users, so APIs can change freely, without migration notes or compatibility code.</p>
 <ol>
-  <li><strong>Fix what loses data or misreports it:</strong> <a href="#f13">13</a>, <a href="#f14">14</a>, <a href="#f17">17</a>.</li>
-  <li><strong>Detect dead connections:</strong> <a href="#f18">18</a>.</li>
-  <li><strong>Finish the DOM event API:</strong> <a href="#f15">15</a>, <a href="#f16">16</a>.</li>
-  <li><strong>Fix the example's duplicate runtimes:</strong> <a href="#f19">19</a>. Then the smaller issues in <a href="#f20">20</a>.</li>
-  <li><strong>Document the library and tighten the release process</strong>, as listed under <a href="#gaps">what is missing</a>.</li>
+  <li><strong>Done. Fix what loses data or misreports it:</strong> reordering that deletes children (<a href="#f13">13</a>), responses without a status (<a href="#f14">14</a>), and input that arrives after its submit (<a href="#f17">17</a>).</li>
+  <li><strong>Done. Detect dead connections</strong> (<a href="#f18">18</a>).</li>
+  <li><strong>Done. Finish the DOM event API:</strong> removable listeners (<a href="#f15">15</a>) and custom events (<a href="#f16">16</a>).</li>
+  <li><strong>Done. Fix the example's duplicate runtimes</strong> (<a href="#f19">19</a>).</li>
+  <li><strong>Work through the smaller issues</strong> (<a href="#f20">20</a>).</li>
+  <li><strong>Design the larger features:</strong> a server runtime for many clients, connection security, and recovery after reconnect. See <a href="#gaps">what is missing</a>.</li>
+  <li><strong>Before a release:</strong> document the library, and make <code>deploy</code> run every test suite from a clean <code>master</code>.</li>
 </ol>
 
 <h2 id="done">Done</h2>
@@ -76,16 +79,16 @@
 <tr id="f10"><td>10</td><td>Every message was logged to the console</td><td class="sev high">High</td><td>The library logs only warnings and errors. The example logs event types from a subscriber.</td><td><code>46cb1fa</code></td></tr>
 <tr id="f11"><td>11</td><td>Customising <code>:prevent-default?</code> broke form submits</td><td class="sev high">High</td><td>Custom rules are merged with the defaults.</td><td><code>f88d0b2</code></td></tr>
 <tr id="f12"><td>12</td><td>Leaving out the "optional" codec broke the connection</td><td class="sev high">High</td><td>The transport's defaults apply.</td><td><code>f88d0b2</code></td></tr>
+<tr id="f13"><td>13</td><td>Reordering children deleted the ones not listed</td><td class="sev medium">Medium</td><td>Only the listed children swap places. Everything else stays where it is.</td><td><code>5055e2b</code></td></tr>
+<tr id="f14"><td>14</td><td>Non-JSON responses lost their status</td><td class="sev medium">Medium</td><td>Every HTTP reply is a response event with its status. Errors have a <code>:name</code>, so that a cancelled request can be recognised.</td><td><code>58839a9</code></td></tr>
+<tr id="f17"><td>17</td><td>Debounced input arrived after the submit it preceded</td><td class="sev medium">Medium</td><td>Input waiting in a form is sent just before its submit. Throttled <code>input</code> and <code>change</code> events also send the last value.</td><td><code>fba528e</code></td></tr>
+<tr id="f18"><td>18</td><td>Dead connections went unnoticed</td><td class="sev medium">Medium</td><td>The server answers heartbeats, including those from Squint clients. The browser reconnects if nothing arrives between two heartbeats. Heartbeats are still off by default.</td><td><code>bed01cd</code></td></tr>
+<tr id="f15"><td>15</td><td>DOM listeners could not be removed</td><td class="sev medium">Medium</td><td><code>attach-dom-events!</code> returns a function that removes the listeners and drops waiting events.</td><td><code>05e3299</code></td></tr>
+<tr id="f16"><td>16</td><td>Custom DOM events were never redirected</td><td class="sev medium">Medium</td><td><code>make-dom-event-redirect-bthread</code> takes the event names to redirect.</td><td><code>4633190</code></td></tr>
+<tr id="f19"><td>19</td><td>Concurrent first visitors started duplicate runtimes (example)</td><td class="sev medium">Medium</td><td>Simultaneous first visitors share one program and one clock.</td><td><code>2ca7395</code></td></tr>
 </tbody>
 </table>
 </div>
-
-<h3 id="breaking">Changes that can break existing code</h3>
-<ul>
-  <li><strong>Form values:</strong> every checkbox, <code>&lt;select multiple&gt;</code> and name shared by several controls is now a vector, which may be empty. Disabled controls and buttons are left out.</li>
-  <li><strong>Sending while offline:</strong> a send used to wait for the connection. It now fails with the reason <code>:disconnected</code>.</li>
-  <li><strong><code>:prevent-default? {}</code></strong> no longer turns the defaults off. Pass <code>(constantly false)</code> for each event instead.</li>
-</ul>
 
 <h2 id="summary">Remaining findings</h2>
 <p>"Chrome" means reproduced in Chrome 159. "Test" means reproduced in a Node or JVM script against the real library code. "Read" means found by reading the source and not run.</p>
@@ -93,58 +96,15 @@
 <table>
 <thead><tr><th>#</th><th>Finding</th><th>Severity</th><th>Evidence</th></tr></thead>
 <tbody>
-<tr><td>13</td><td><a href="#f13">Reordering children deletes the ones not listed</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
-<tr><td>14</td><td><a href="#f14">Non-JSON responses lose their status</a></td><td class="sev medium">Medium</td><td>Chrome</td></tr>
-<tr><td>15</td><td><a href="#f15">DOM listeners cannot be removed</a></td><td class="sev medium">Medium</td><td>Read</td></tr>
-<tr><td>16</td><td><a href="#f16">Custom DOM events are never redirected</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
-<tr><td>17</td><td><a href="#f17">Debounced input arrives after the submit it preceded</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
-<tr><td>18</td><td><a href="#f18">Dead connections go unnoticed</a></td><td class="sev medium">Medium</td><td>Read</td></tr>
-<tr><td>19</td><td><a href="#f19">Concurrent first visitors start duplicate runtimes (example)</a></td><td class="sev medium">Medium</td><td>Test</td></tr>
 <tr><td>20</td><td><a href="#f20">Smaller issues</a></td><td class="sev low">Low</td><td>Mixed</td></tr>
 </tbody>
 </table>
 </div>
 
-<h3 id="f13">13. Reordering children deletes the ones not listed</h3>
-<p class="where"><code>web/dom/op.cljc:17-31</code></p>
-<p><code>:reorder-children</code> removes any child that has no ID or is missing from <code>:child-ids</code>. If a row is added while a sort is in progress, it disappears. Keep unlisted children at the end, or rename the operation so the deletion is explicit.</p>
-
-<h3 id="f14">14. Non-JSON responses lose their status</h3>
-<p class="where"><code>web/fetch.cljc:49-59</code></p>
-<p>A successful 204 and a 500 with an HTML body both become error events containing only a JSON parse message. The program cannot tell success from server failure. The README documents JSON parse failures as errors, but the status and headers should still be included. Also needed: text and empty bodies, cancellation, timeouts, and the error's <code>name</code>, so that an abort can be recognised.</p>
-
-<h3 id="f15">15. DOM listeners cannot be removed</h3>
-<p class="where"><code>web/dom.cljc:174-218</code></p>
-<p><code>attach-dom-events!</code> returns nothing useful and keeps no reference to its handlers. Mounting twice, during hot reload for example, handles each event twice. Return a detach function that also cancels pending debounce timers.</p>
-
-<h3 id="f16">16. Custom DOM events are never redirected</h3>
-<p class="where"><code>web/dom.cljc:69-75</code></p>
-<p>You can add <code>pointerdown</code> through <code>:events</code> and <code>:translators</code>, and the raw event is submitted. But the redirect bthread knows only the built-in list, so <code>pavlov-on-pointerdown</code> does nothing. Let it accept the same event set.</p>
-
-<h3 id="f17">17. Debounced input arrives after the submit it preceded</h3>
-<p class="where"><code>web/dom/scheduler.cljc:90-115</code></p>
-<p>If someone types in a debounced field and submits at once, the program sees <code>submit</code> first and <code>input</code> second. An autosave or validation bthread can then act on a form that has already been sent. Flush pending events for a form before its submit. Throttling has a related gap: it drops the final event, so the last value typed can be missed.</p>
-
-<h3 id="f18">18. Dead connections go unnoticed</h3>
-<p class="where"><code>web/client/websocket_connection.cljs:32-58</code>, <code>web/server/ring_websocket.clj:38-42</code></p>
-<p>The heartbeat goes one way and is off by default. The server discards it without replying, so a client behind a dropped network keeps showing "connected" until the operating system gives up. Have the server reply, and treat a missed reply as a disconnect.</p>
-
-<h3 id="f19">19. Concurrent first visitors start duplicate runtimes (example)</h3>
-<p class="where"><code>examples/web/.../game_of_life/websocket.clj:140-148</code></p>
-<p><code>ensure-runtime!</code> creates a program and a clock thread inside <code>swap!</code>, which can run its function several times. Sixteen simultaneous first requests started 16 clock threads in every one of five rounds. Only one runtime is kept; the rest tick forever. Store a <code>delay</code> in the atom instead.</p>
-
 <h3 id="f20">20. Smaller issues</h3>
+<p>Nine of these are fixed, in commits <code>5e881db</code>, <code>3e5960c</code>, <code>337a286</code>, <code>cf86c9b</code>, <code>add97fa</code> and <code>61c5b20</code>. One is left:</p>
 <ul>
-  <li>Reconnect delays have no random variation, so all clients retry at the same moments after an outage.</li>
-  <li><code>:ws-path</code> supports only the page's own host.</li>
-  <li>A non-numeric debounce value such as <code>"abc"</code> becomes <code>NaN</code>, which means no delay, with no warning.</li>
-  <li>Unknown DOM op kinds are ignored without warning, so typos are hard to find.</li>
-  <li>Keydown events omit <code>isComposing</code>, so Enter pressed during Japanese or Chinese text entry looks like a normal Enter.</li>
-  <li>The codec defaults to <code>identity</code>, which cannot send Clojure data. EDN would be a better default.</li>
-  <li>Over the socket, ClojureScript sends form field names as strings (<code>"email"</code>) and Squint sends them as keywords (<code>:email</code>).</li>
   <li>DOM ops and sends still run inside bthreads, although core documents that step functions should have no side effects. This was kept so that programs do not have to change their setup. Model checking such a program in ClojureScript would perform real DOM writes.</li>
-  <li>The library uses <code>b/on</code> and <code>b/on-any</code>, which core has deprecated. Each use adds a compiler warning.</li>
-  <li><code>game_of_life/shell.html</code> is no longer used by any code, and <code>web.cljc</code> is an empty namespace.</li>
 </ul>
 
 <h2 id="performance">Performance</h2>
@@ -181,14 +141,14 @@
 </ul>
 <h3>Documentation</h3>
 <ul>
-  <li>The module README covers fetch, sending events, logging and Squint. It says nothing about <code>pavlov-on-*</code> attributes, DOM ops, form values, debounce, or setting up a WebSocket connection, which make up most of the library.</li>
-  <li>Nothing warns that a server able to send DOM ops has full control of the page, or that client events must be checked on the server.</li>
+  <li>The module README covers fetch, form values, sending and reading events, dead connections, logging and Squint. It does not explain <code>pavlov-on-*</code> attributes, DOM ops, debounce and throttle, or how to set up a WebSocket connection.</li>
+  <li>Nothing warns that a server able to send DOM ops has full control of the page.</li>
   <li>There are no install coordinates, changelog, or statement of what is stable.</li>
 </ul>
 <h3>Release process</h3>
 <ul>
   <li><strong>Releases skip most tests.</strong> <code>deploy</code> runs only the JVM suite, although most of the library is browser code. It also does not check for a clean tree or the <code>master</code> branch.</li>
-  <li><strong>The published combination is not tested in CI.</strong> CI uses the latest Pavlov core, while the jar depends on 5.3.326. The JVM suite does pass against 5.3.326 today; I did not run the ClojureScript suite against it. CI can also break because of an unrelated core commit.</li>
+  <li><strong>The published combination is not tested in CI.</strong> CI uses the latest Pavlov core, while the jar depends on 5.3.326. The JVM and ClojureScript suites both passed against 5.3.326 on 27 December 2026; the Squint and browser suites were not run against it. CI can also break because of an unrelated core commit.</li>
   <li><strong>Version numbers can collide.</strong> The version is the commit count, so two branches of equal length get the same number. The POM names a <code>v5.4.N</code> tag, but nothing creates it.</li>
 </ul>
 
