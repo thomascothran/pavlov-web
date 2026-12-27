@@ -53,11 +53,9 @@ request is cancelled with `AbortController` and no reason is given.
 Fetch options pass through unchanged: use native JavaScript options with browser
 Fetch. Cancellation, retries, and late-completion handling remain caller-owned.
 
-**Migration:** `make-fetch-bthread` now accepts zero arguments only. Remove the
-old submit/Fetch constructor arguments and register the IO handler separately. `make-fetch-fn` retains the legacy
-explicit-submit subscriber contract, including directly submitted pending state.
-Do not install both the legacy subscriber and the new IO path for the same
-requests, or pair the legacy subscriber with the pending-state bthread.
+`make-fetch-fn` is an older alternative: a subscriber that takes an explicit
+submit function and submits the pending event itself. Do not use it together with
+`make-fetch-handler` or `make-fetch-bthread` for the same requests.
 
 ## Form values
 
@@ -114,9 +112,6 @@ event; for that, have the server reply.
 
 To keep events while offline, see `make-forward-events-bthread` in the
 [example app](../../examples/web/src/pavlov_web_example/client/runtime.cljs).
-
-**Migration:** sends used to be blocked while disconnected. They now fail with
-the reason `:disconnected`.
 
 ## Reading events from the browser
 

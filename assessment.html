@@ -90,13 +90,6 @@
 </table>
 </div>
 
-<h3 id="breaking">Changes that can break existing code</h3>
-<ul>
-  <li><strong>Form values:</strong> every checkbox, <code>&lt;select multiple&gt;</code> and name shared by several controls is now a vector, which may be empty. Disabled controls and buttons are left out.</li>
-  <li><strong>Sending while offline:</strong> a send used to wait for the connection. It now fails with the reason <code>:disconnected</code>.</li>
-  <li><strong><code>:prevent-default? {}</code></strong> no longer turns the defaults off. Pass <code>(constantly false)</code> for each event instead.</li>
-</ul>
-
 <h2 id="summary">Remaining findings</h2>
 <p>"Chrome" means reproduced in Chrome 159. "Test" means reproduced in a Node or JVM script against the real library code. "Read" means found by reading the source and not run.</p>
 <div class="scroll">
@@ -148,14 +141,14 @@
 </ul>
 <h3>Documentation</h3>
 <ul>
-  <li>The module README covers fetch, sending events, logging and Squint. It says nothing about <code>pavlov-on-*</code> attributes, DOM ops, form values, debounce, or setting up a WebSocket connection, which make up most of the library.</li>
-  <li>Nothing warns that a server able to send DOM ops has full control of the page, or that client events must be checked on the server.</li>
+  <li>The module README covers fetch, form values, sending and reading events, dead connections, logging and Squint. It does not explain <code>pavlov-on-*</code> attributes, DOM ops, debounce and throttle, or how to set up a WebSocket connection.</li>
+  <li>Nothing warns that a server able to send DOM ops has full control of the page.</li>
   <li>There are no install coordinates, changelog, or statement of what is stable.</li>
 </ul>
 <h3>Release process</h3>
 <ul>
   <li><strong>Releases skip most tests.</strong> <code>deploy</code> runs only the JVM suite, although most of the library is browser code. It also does not check for a clean tree or the <code>master</code> branch.</li>
-  <li><strong>The published combination is not tested in CI.</strong> CI uses the latest Pavlov core, while the jar depends on 5.3.326. The JVM and ClojureScript suites both passed against 5.3.326 on 26 December 2026; the Squint and browser suites were not run against it. CI can also break because of an unrelated core commit.</li>
+  <li><strong>The published combination is not tested in CI.</strong> CI uses the latest Pavlov core, while the jar depends on 5.3.326. The JVM and ClojureScript suites both passed against 5.3.326 on 27 December 2026; the Squint and browser suites were not run against it. CI can also break because of an unrelated core commit.</li>
   <li><strong>Version numbers can collide.</strong> The version is the commit count, so two branches of equal length get the same number. The POM names a <code>v5.4.N</code> tag, but nothing creates it.</li>
 </ul>
 
