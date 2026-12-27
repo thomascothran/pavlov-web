@@ -38,7 +38,7 @@
     (is (= 1 @!connect-calls)
         "start! should connect once and repeated start! calls should not duplicate the connection start")))
 
-(defn- check-payloads-pass-through-unchanged!
+(defn- check-payloads-are-edn!
   "Send and receive through the real transport, faking only the socket."
   [codec-opts]
   (let [!sent-payloads (atom [])
@@ -63,21 +63,21 @@
     (b/notify! bridge-bthread nil)
     (b/notify! bridge-bthread {:type :pavlov.web.server/connected})
     (b/notify! bridge-bthread {:type :pavlov.web.server/send-event
-                               :event "outbound"})
-    (is (= ["outbound"] @!sent-payloads))
+                               :event {:values {:email "a"}}})
+    (is (= ["{:values {:email \"a\"}}"] @!sent-payloads))
 
-    (.onmessage socket #js {:data "inbound"})
+    (.onmessage socket #js {:data "{:type :task/created :tags #{\"a\"}}"})
     (is (= [{:type :pavlov.web.server/connected}
             {:type :pavlov.web.server/event-received
-             :event "inbound"}]
+             :event {:type :task/created :tags #{"a"}}}]
            @!submitted-events))
     (cleanup!)))
 
 (deftest omitted-codec-uses-the-transport-defaults
-  (check-payloads-pass-through-unchanged! {}))
+  (check-payloads-are-edn! {}))
 
 (deftest nil-codec-uses-the-transport-defaults
-  (check-payloads-pass-through-unchanged! {:encode nil :decode nil}))
+  (check-payloads-are-edn! {:encode nil :decode nil}))
 
 (deftest cleanup-before-explicit-start-makes-later-start-terminal
   (let [!connect-calls (atom 0)
@@ -661,6 +661,8 @@
                     :random (constantly 1)
                     :submit! (fn [event]
                                (swap! !submitted-events conj event))
+                    :encode identity
+                    :decode identity
                     :make-transport (fn [transport-opts]
                                       (websocket/make-browser-websocket-transport
                                        (assoc transport-opts :websocket-factory

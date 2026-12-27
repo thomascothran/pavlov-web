@@ -1,5 +1,5 @@
 (ns pavlov-web-example.game-of-life.websocket
-  (:require [clojure.edn :as edn]
+  (:require [pavlov-web-example.client-events :as client-events]
             [pavlov-web-example.game-of-life.board :as board]
             [pavlov-web-example.game-of-life.client-manager :as client-manager]
             [pavlov-web-example.game-of-life.config :as config]
@@ -160,39 +160,27 @@
                      (reset! !bridge nil)
                      (reset! !client-id nil))))
 
-(defn- parse-coord
-  "Return `s` as a board coordinate, or nil if it is not on the board."
-  [s size]
-  (when-let [n (and (string? s) (parse-long s))]
-    (when (< -1 n size)
-      (str n))))
+(defn- coord-schema
+  "The coordinates on a side of the board, as the page writes them."
+  [size]
+  (into [:enum] (map str) (range size)))
 
-(defn client-event->event
-  "Build the event that a client message may cause, or return nil.
+(def client-event-schema
+  "The events a client may cause. Every visitor shares this program, so the
+  server names them here, and drops everything else."
+  [:multi {:dispatch client-events/event-type}
+   [:game-of-life/cell-clicked
+    [:map
+     [:type :keyword]
+     [:pavlov-row (coord-schema config/board-height)]
+     [:pavlov-col (coord-schema config/board-width)]]]
+   [:game-of-life/start-clicked [:map [:type :keyword]]]
+   [:game-of-life/pause-clicked [:map [:type :keyword]]]
+   [:game-of-life/reset-clicked [:map [:type :keyword]]]])
 
-  A client can send anything, whatever the page's own code does, and every
-  visitor shares this program. So the message is only data: the server names the
-  events it accepts, and copies and checks each field it needs."
-  [client-event]
-  (when (map? client-event)
-    (let [{:keys [type pavlov-row pavlov-col]} client-event
-          ;; Squint has no keywords, so its clients send strings.
-          type (keyword type)]
-      (case type
-        :game-of-life/cell-clicked
-        (let [row (parse-coord pavlov-row config/board-height)
-              col (parse-coord pavlov-col config/board-width)]
-          (when (and row col)
-            {:type type
-             :pavlov-row row
-             :pavlov-col col}))
-
-        (:game-of-life/start-clicked
-         :game-of-life/pause-clicked
-         :game-of-life/reset-clicked)
-        {:type type}
-
-        nil))))
+(def client-event->event
+  "Return the event that a client message may cause, or nil."
+  (client-events/make-parser client-event-schema))
 
 (defn- make-submit-event!
   [{:keys [!bridge !client-id !clients program]}]
@@ -260,9 +248,7 @@
                                             (catch Throwable error
                                               (warn "send failed websocket-id=" (:websocket/id websocket)
                                                     " error=" (.getMessage error))
-                                              (throw error))))
-                       :encode pr-str
-                       :decode edn/read-string})
+                                              (throw error))))})
         listener (wrap-listener (:listener ring-adapter) !client-id !bridge)]
     (log "handler request runtime-key=" (runtime-key runtime-opts)
          " clients=" (count @!clients))

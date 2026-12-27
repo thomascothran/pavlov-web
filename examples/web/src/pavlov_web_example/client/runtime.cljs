@@ -1,7 +1,6 @@
 (ns pavlov-web-example.client.runtime
   (:require [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.bthread :as b]
-            [cljs.reader :as reader]
             [tech.thomascothran.pavlov.web.dom :as dom]
             [tech.thomascothran.pavlov.web.client.websocket-connection :as websocket-connection]))
 
@@ -16,18 +15,10 @@
     (.log js/console (str "[pavlov-web-example.client] " direction " "
                           (:type (:event event))))))
 
-(defn decode-event
-  "Decode the example runtime's EDN websocket payloads.
-
-  String payloads are read as EDN; already-decoded values pass through unchanged
-  so tests and alternate transports can inject domain events directly."
-  [payload]
-  (if (string? payload)
-    (reader/read-string payload)
-    payload))
-
-(def ^:private manager-lifecycle-option-keys
-  [:reconnect-delays-ms
+(def ^:private manager-option-keys
+  [:encode
+   :decode
+   :reconnect-delays-ms
    :set-timeout!
    :clear-timeout!
    :heartbeat-interval-ms
@@ -36,14 +27,14 @@
    :add-pagehide-listener!
    :add-pageshow-listener!])
 
-(defn- with-supplied-manager-lifecycle-options
+(defn- with-supplied-manager-options
   [connection-opts runtime-opts]
   (reduce (fn [opts k]
             (if (contains? runtime-opts k)
               (assoc opts k (get runtime-opts k))
               opts))
           connection-opts
-          manager-lifecycle-option-keys))
+          manager-option-keys))
 
 (defn make-forward-events-bthread
   "Send each forwarded event to the server, in order. If one is not sent, keep it
@@ -128,10 +119,9 @@
   `:make-connection`, starts that connection, attaches DOM events, and returns
   the program, submit, transport, and cleanup handles. `:cleanup!` closes the
   connection and removes the DOM listeners. `:submit-event!` and
-  `:attach-dom-events!` are injectable host seams. Encoding/decoding defaults
-  remain example serialization policy; lifecycle defaults remain with the
-  connection manager."
-  [{:keys [make-program make-connection root query-selector ws-path encode decode
+  `:attach-dom-events!` are injectable host seams. Codec and
+  lifecycle defaults remain with the connection manager."
+  [{:keys [make-program make-connection root query-selector ws-path
            page-bthreads forwarded-events forwarded-event->server-event
            submit-event! attach-dom-events!]
     :as opts
@@ -143,12 +133,10 @@
   (let [!program (atom nil)
         submit! #(when-let [program @!program]
                    (submit-event! program %))
-        connection (make-connection (with-supplied-manager-lifecycle-options
-                                      {:ws-path ws-path
-                                       :submit! submit!
-                                       :encode (or encode pr-str)
-                                       :decode (or decode decode-event)}
-                                      opts))
+        connection (make-connection (with-supplied-manager-options
+                                     {:ws-path ws-path
+                                      :submit! submit!}
+                                     opts))
         program (make-program {:query-selector query-selector
                                :submit! submit!
                                :transport (:transport connection)

@@ -1,5 +1,6 @@
 (ns tech.thomascothran.pavlov.web.server.websocket
-  (:require [tech.thomascothran.pavlov.web.server :as server]))
+  (:require [cljs.reader :as reader]
+            [tech.thomascothran.pavlov.web.server :as server]))
 
 (defn- warn
   [& args]
@@ -45,8 +46,10 @@
     controlled setup.
   - `:websocket-factory` function of `[url protocols]` used to create the
     browser websocket, defaulting to `js/WebSocket`.
-  - `:encode` outbound payload encoder stored on the returned transport map.
-  - `:decode` inbound payload decoder stored on the returned transport map.
+  - `:encode` outbound payload encoder stored on the returned transport map. It
+    defaults to `pr-str`.
+  - `:decode` inbound payload decoder stored on the returned transport map. It
+    defaults to reading EDN.
   - `:on-message!` function of no arguments, called for each message that
     arrives, including heartbeats, which are not submitted as events.
 
@@ -63,8 +66,8 @@
       :encode js/JSON.stringify
       :decode js/JSON.parse})`"
   [{:keys [url protocols websocket !websocket submit-event! on-message! websocket-factory encode decode]
-       :or {encode identity
-            decode identity
+       :or {encode pr-str
+            decode reader/read-string
             submit-event! (fn [_] nil)
             on-message! (fn [] nil)
             websocket-factory default-websocket-factory}}]

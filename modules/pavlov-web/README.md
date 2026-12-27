@@ -118,6 +118,48 @@ To keep events while offline, see `make-forward-events-bthread` in the
 **Migration:** sends used to be blocked while disconnected. They now fail with
 the reason `:disconnected`.
 
+## Reading events from the browser
+
+Events are sent as EDN in both directions. Pass `:encode` and `:decode` to
+`make-browser-websocket-connection!` and `make-ring-websocket-adapter` to use
+another format.
+
+On the server, check each event before acting on it, because a client can send
+anything. We suggest a [Malli](https://github.com/metosin/malli) schema.
+
+If you have Squint clients, the schema can also restore keywords. Squint has no
+keywords, only strings. Map keys arrive as keywords from both compilers, but
+keyword values do not:
+
+```clojure
+{:type :task/save  :status :done}    ; from ClojureScript
+{:type "task/save" :status "done"}   ; from Squint
+```
+
+Malli's JSON transformer turns strings into keywords where the schema has a
+keyword, and leaves keywords alone, so one schema works for both:
+
+```clojure
+(require '[malli.core :as m]
+         '[malli.transform :as mt])
+
+(def client-event
+  [:multi {:dispatch (comp keyword :type)}
+   [:task/save [:map
+                [:type :keyword]
+                [:status [:enum :open :done]]]]])
+
+(def decode-event
+  (m/decoder client-event
+             (mt/transformer mt/json-transformer
+                             mt/strip-extra-keys-transformer)))
+
+(def valid-event? (m/validator client-event))
+```
+
+Pavlov Web does not depend on Malli. The example app shows a complete version in
+[client_events.clj](../../examples/web/src/pavlov_web_example/client_events.clj).
+
 ## Detecting dead connections
 
 When a network drops, the browser can keep a WebSocket open for minutes without

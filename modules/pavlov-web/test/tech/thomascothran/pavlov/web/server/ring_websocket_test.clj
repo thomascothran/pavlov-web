@@ -1,5 +1,6 @@
 (ns tech.thomascothran.pavlov.web.server.ring-websocket-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.edn :as edn]
+            [clojure.test :refer [deftest is testing]]
             [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.server :as server]
             [tech.thomascothran.pavlov.web.server.ring-websocket :as ring-websocket]))
@@ -141,8 +142,33 @@
                                     :on-error! #(swap! !errors conj [%1 (ex-message %2)])
                                     :encode (fn [event] [:encoded event])}
                                    opts))]
-    ((:on-message listener) :socket event)
+    ((:on-message listener) :socket (pr-str event))
     {:submitted @!submitted :sent @!sent :errors @!errors}))
+
+(deftest ring-adapter-sends-and-receives-edn-by-default
+  (doseq [codec [{} {:encode nil :decode nil}]]
+    (let [!submitted (atom [])
+          !sent (atom [])
+          {:keys [listener bridge-opts]}
+          (ring-websocket/make-ring-websocket-adapter
+           (merge {:submit-event! #(swap! !submitted conj %)
+                   :send-websocket! (fn [_websocket payload]
+                                      (swap! !sent conj payload))}
+                  codec))
+          bridge (server/make-server-bridge-bthread nil bridge-opts)]
+      (b/notify! bridge nil)
+      ((:on-open listener) :socket)
+      (b/notify! bridge {:type :pavlov.web.server/connected})
+      (b/notify! bridge {:type :pavlov.web.server/send-event
+                         :event {:type :task/created}})
+      ((:on-message listener) :socket "{:type :task/create :values {:email \"a\"}}")
+      ((:on-message listener) :socket "{:type :pavlov.web.server/heartbeat}")
+      (is (= ["{:type :task/created}"
+              "{:type :pavlov.web.server/heartbeat}"]
+             (map #(pr-str (edn/read-string %)) @!sent)))
+      (is (= {:type :pavlov.web.server/event-received
+              :event {:type :task/create :values {:email "a"}}}
+             (last @!submitted))))))
 
 (deftest ring-adapter-answers-heartbeats
   (doseq [type [:pavlov.web.server/heartbeat

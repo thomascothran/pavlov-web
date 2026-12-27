@@ -48,7 +48,7 @@
                  (clear-timer! !interval-id clear-interval!))
         send-heartbeat! (fn [transport]
                           (try
-                            (let [encode! (or (:encode transport) encode identity)]
+                            (let [encode! (or (:encode transport) encode pr-str)]
                               ((:send! transport)
                                (encode! {:type server/heartbeat-type})))
                             (catch :default _ nil)))]
@@ -146,7 +146,7 @@
     reacts; defaults to an inert function.
   - `:make-transport`, `:encode`, and `:decode` configure the underlying browser
     websocket transport. An omitted or nil codec leaves the transport's own
-    default in place, which passes payloads through unchanged.
+    default in place, which is EDN.
   - `:reconnect-delays-ms` configures the waits between attempts to reconnect. Each
     wait is a random time between half and all of the configured one. `:random`
     returns a number from 0 to 1, and defaults to `js/Math.random`.
@@ -171,8 +171,6 @@
         (make-browser-websocket-connection!
           {:ws-path \"/ws\"
            :submit! submit-to-program!
-           :encode encode-event
-           :decode decode-event
            :heartbeat-interval-ms 30000})]
     ;; install bridge-bthread in the browser program, then:
     (start!)

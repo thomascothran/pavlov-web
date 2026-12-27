@@ -1,7 +1,7 @@
 (ns pavlov-web-example.browser-only.client-test
-  (:require [cljs.test :refer [async deftest is]]
+  (:require [cljs.reader :as reader]
+            [cljs.test :refer [async deftest is]]
             [pavlov-web-example.browser-only.client :as client]
-            [pavlov-web-example.client.runtime :as runtime]
             [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.web.dom.interop :as interop]
             ["jsdom" :refer [JSDOM]]))
@@ -265,7 +265,7 @@
                                   (after-ticks 6
                                                (fn []
                                                  (is (= [:browser-only/initialize-clicked]
-                                                        (mapv (comp :type runtime/decode-event)
+                                                        (mapv (comp :type reader/read-string)
                                                               @!sent-payloads))
                                                      "eligible initialize send should flush after websocket onopen")
                                                  (restore-websocket!)
@@ -324,7 +324,7 @@
                                 (is (some? @!socket)
                                     "init! should create the browser websocket bridge connection")
                                 (when-let [onmessage (some-> @!socket .-onmessage)]
-                                  (onmessage #js {:data inbound-dom-op}))
+                                  (onmessage #js {:data (pr-str inbound-dom-op)}))
                                 (after-ticks 4
                                              (fn []
                                                (is (= "initialized"
