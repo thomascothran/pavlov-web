@@ -109,10 +109,8 @@
 </div>
 
 <h3 id="f20">20. Smaller issues</h3>
-<p>Seven of these are fixed, in commits <code>5e881db</code>, <code>3e5960c</code>, <code>337a286</code> and <code>cf86c9b</code>. These are left:</p>
+<p>Nine of these are fixed, in commits <code>5e881db</code>, <code>3e5960c</code>, <code>337a286</code>, <code>cf86c9b</code>, <code>add97fa</code> and <code>61c5b20</code>. One is left:</p>
 <ul>
-  <li>The codec defaults to <code>identity</code>, which cannot send Clojure data. EDN would be a better default.</li>
-  <li>Over the socket, ClojureScript sends form field names as strings (<code>"email"</code>) and Squint sends them as keywords (<code>:email</code>). A name with a space, such as <code>first name</code>, becomes invalid EDN under Squint, and the server cannot read the message.</li>
   <li>DOM ops and sends still run inside bthreads, although core documents that step functions should have no side effects. This was kept so that programs do not have to change their setup. Model checking such a program in ClojureScript would perform real DOM writes.</li>
 </ul>
 

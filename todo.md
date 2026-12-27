@@ -94,8 +94,13 @@ Steps without a decision here have only the suggestions in the assessment.
   - [x] Warn about invalid debounce and throttle delays. Report `:composing?`
         with key presses.
   - [x] Stop using deprecated core functions, and delete unused files.
-  - [ ] Send form field names the same way from both compilers.
-  - [ ] Make EDN the default codec.
+  - [x] Send form field names the same way from both compilers.
+        **Decision:** they are keywords. Names that are not valid keywords, such
+        as `first name`, are not supported, and the README says so.
+  - [x] Make EDN the default codec. **Decision:** plain `pr-str` and an EDN
+        reader. Squint sends keyword values as strings, so the example servers
+        use a Malli schema to restore them. We rejected JSON, and an EDN printer
+        of our own.
   - [ ] Decide whether DOM ops and sends should move out of bthreads.
 - [ ] **Step 6:** design the larger features: a server runtime for many clients,
       connection security, and recovery after a reconnect. Discuss each before
