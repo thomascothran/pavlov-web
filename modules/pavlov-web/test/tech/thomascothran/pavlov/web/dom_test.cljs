@@ -733,7 +733,7 @@
                :dom/event-name "reset"
                :pavlov-on-reset :task-form/reset
                :pavlov-form-id "task-form"
-               :dom/form {:values {"task" "Buy milk"}}}
+               :dom/form {:values {:task "Buy milk"}}}
               {:type :dom/keydown
                :dom/event-name "keydown"
                :pavlov-on-keydown :task-form/shortcut
@@ -782,7 +782,7 @@
              :dom/event-name "submit"
              :pavlov-on-submit :task-form/submitted
              :pavlov-form-id "task-form"
-             :dom/form {:values {"task" "Buy milk"}}}]
+             :dom/form {:values {:task "Buy milk"}}}]
            @!submitted-events))))
 
 (defn- default-prevented-by-event-name
@@ -1169,7 +1169,7 @@
                            " pavlov-input-debounce-ms=\"10\"></form>"))
         expected [[:dom/input "second"]
                   [:dom/input "first, changed"]
-                  [:dom/submit {"a" "first, changed" "b" "second"}]]]
+                  [:dom/submit {:a "first, changed" :b "second"}]]]
     (type! "#a" "first")
     (type! "#b" "second")
     (type! "#a" "first, changed")
@@ -1187,7 +1187,7 @@
                            " pavlov-input-throttle-ms=\"10\"></form>"))
         expected [[:dom/input "c"]
                   [:dom/input "cat"]
-                  [:dom/submit {"a" "cat"}]]]
+                  [:dom/submit {:a "cat"}]]]
     (run! #(type! "#a" %) ["c" "ca" "cat"])
     (submit-form! "#f")
     (is (= expected @!events))
@@ -1215,7 +1215,7 @@
                            " pavlov-input-debounce-ms=\"10\">"))]
     (type! "#a" "x")
     (submit-form! "#f")
-    (is (= [[:dom/input "x"] [:dom/submit {"a" "x"}]] @!events))))
+    (is (= [[:dom/input "x"] [:dom/submit {:a "x"}]] @!events))))
 
 (deftest default-input-translator-includes-minimal-target-identity-for-text-input-events
   (let [document (-> (JSDOM. "<input id=\"task\" name=\"task\" value=\"Buy milk\">")
@@ -1284,8 +1284,8 @@
             :dom/event-name "submit"
              :pavlov-on-submit :task-form/submitted
             :pavlov-form-id "task-form"
-            :dom/form {:values {"task" "Buy milk"
-                                "priority" "high"}}}
+            :dom/form {:values {:task "Buy milk"
+                                :priority "high"}}}
            (submit-translator native-event context)))))
 
 (defn- form-values
@@ -1302,13 +1302,13 @@
              [:dom/form :values]))))
 
 (deftest form-values-put-every-checkbox-in-a-vector
-  (is (= {"consent" []}
+  (is (= {:consent []}
          (form-values "<input type='checkbox' name='consent' value='yes'>"))
       "an unticked checkbox has no value")
-  (is (= {"consent" ["yes"]}
+  (is (= {:consent ["yes"]}
          (form-values "<input type='checkbox' name='consent' value='yes' checked>"))
       "a lone checkbox has the same shape as a group")
-  (is (= {"tag" ["a" "b"]}
+  (is (= {:tag ["a" "b"]}
          (form-values (str "<input type='checkbox' name='tag' value='a' checked>"
                            "<input type='checkbox' name='tag' value='b' checked>"
                            "<input type='checkbox' name='tag' value='c'>")))))
@@ -1320,21 +1320,21 @@
                      "<option value='m' " selected ">M</option>"
                      "<option value='l' " selected ">L</option>"
                      "</select>"))]
-    (is (= {"size" []} (form-values (sizes ""))))
-    (is (= {"size" ["m" "l"]} (form-values (sizes "selected")))))
-  (is (= {"phone" ["555-1" ""]}
+    (is (= {:size []} (form-values (sizes ""))))
+    (is (= {:size ["m" "l"]} (form-values (sizes "selected")))))
+  (is (= {:phone ["555-1" ""]}
          (form-values (str "<input name='phone' value='555-1'>"
                            "<input name='phone' value=''>")))))
 
 (deftest form-values-stay-plain-when-a-name-has-one-value
-  (is (= {"plan" "free"}
+  (is (= {:plan "free"}
          (form-values (str "<input type='radio' name='plan' value='free' checked>"
                            "<input type='radio' name='plan' value='pro'>")))
       "radio buttons share a name but only one can be picked")
   (is (= {}
          (form-values (str "<input type='radio' name='plan' value='free'>"
                            "<input type='radio' name='plan' value='pro'>"))))
-  (is (= {"email" "a@b.c" "notes" "hi" "size" "m"}
+  (is (= {:email "a@b.c" :notes "hi" :size "m"}
          (form-values (str "<input name='email' value='a@b.c'>"
                            "<textarea name='notes'>hi</textarea>"
                            "<select name='size'>"
@@ -1343,7 +1343,7 @@
                            "</select>")))))
 
 (deftest form-values-leave-out-controls-a-browser-would-not-submit
-  (is (= {"email" "a@b.c"}
+  (is (= {:email "a@b.c"}
          (form-values (str "<input name='email' value='a@b.c'>"
                            "<input name='off' value='x' disabled>"
                            "<input type='checkbox' name='off-box' value='x' checked disabled>"
@@ -1352,17 +1352,17 @@
                            "<input type='button' name='helper-2' value='x'>"
                            "<output name='total'>5</output>"
                            "<input value='unnamed'>"))))
-  (is (= {"phone" ["555-2"]}
+  (is (= {:phone ["555-2"]}
          (form-values (str "<input name='phone' value='555-1' disabled>"
                            "<input name='phone' value='555-2'>")))
       "disabling one of several controls should not change the shape"))
 
 (deftest form-values-keep-file-inputs-as-strings
-  (is (= {"cv" ""}
+  (is (= {:cv ""}
          (form-values "<input type='file' name='cv'>"))))
 
 (deftest reset-reports-form-values-in-the-same-shape
-  (is (= {"tag" ["a"]}
+  (is (= {:tag ["a"]}
          (form-values "reset"
                       (str "<input type='checkbox' name='tag' value='a' checked>"
                            "<button name='intent' value='save'>Save</button>")))))
@@ -1392,8 +1392,8 @@
             :dom/event-name "submit"
              :pavlov-on-submit :task-form/submitted
             :pavlov-form-id "task-form"
-            :dom/form {:values {"task" "Buy milk"
-                                "priority" "high"}
+            :dom/form {:values {:task "Buy milk"
+                                :priority "high"}
                        :submitter {:id "save"
                                    :name "intent"
                                    :value "save"}}}
@@ -1515,8 +1515,8 @@
               :dom/event-name "reset"
                :pavlov-on-reset :task-form/reset
               :pavlov-form-id "task-form"
-              :dom/form {:values {"task" "Buy milk"
-                                  "priority" "high"}}}
+              :dom/form {:values {:task "Buy milk"
+                                  :priority "high"}}}
              (translator native-event context))))))
 
 (deftest get-default-translators-includes-keydown-translator-with-pure-data-key-metadata

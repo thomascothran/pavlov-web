@@ -73,8 +73,11 @@
        (vec (interop/collection-seq (.getAll form-data control-name))))))
 
 (defn- serialize-form-values
-  "Return a map of control name to value, for the controls a browser would
-  submit.
+  "Return a map of control name, as a keyword, to value, for the controls a
+  browser would submit.
+
+  Names must be valid keywords, such as `first-name`. One with a space or
+  brackets makes an EDN message that the server cannot read.
 
   Whether a value is a vector depends on the form, not on what the user picked.
   It is a vector, possibly empty, for every checkbox, for `<select multiple>`,
@@ -86,12 +89,13 @@
            form-data (new FormData form)]
        (reduce (fn [acc entry]
                  (let [control-name (first entry)
+                       control-key (keyword control-name)
                        controls (second entry)
                        values (submitted-values form-data control-name controls)]
                    (cond
                      (every? #(.matches % ":disabled") controls) acc
-                     (can-have-several-values? controls) (assoc acc control-name values)
-                     (seq values) (assoc acc control-name (first values))
+                     (can-have-several-values? controls) (assoc acc control-key values)
+                     (seq values) (assoc acc control-key (first values))
                      :else acc)))
                {}
                (form-controls-by-name form)))

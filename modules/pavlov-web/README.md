@@ -59,6 +59,22 @@ explicit-submit subscriber contract, including directly submitted pending state.
 Do not install both the legacy subscriber and the new IO path for the same
 requests, or pair the legacy subscriber with the pending-state bthread.
 
+## Form values
+
+`submit` and `reset` events have the form's values under
+`[:dom/form :values]`, as a map from field name to value:
+
+```clojure
+{:email "a@b.c" :first-name "Ada" :topic ["news" "events"]}
+```
+
+- Field names become keywords. Use names such as `first-name`. A name with a
+  space or brackets, such as `first name` or `user[email]`, is not a valid
+  keyword, and the server cannot read a message that contains one.
+- What the user typed or picked is always a string.
+- The value is a vector for every checkbox, for `<select multiple>`, and for a
+  name shared by several controls, except radio buttons.
+
 ## Sending events to the server
 
 Request `:pavlov.web.server/send-event` to send an event. The library does not
