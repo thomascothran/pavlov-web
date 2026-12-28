@@ -268,6 +268,20 @@ query-requested    lines   page 1 of order 42
 Every feature must therefore react at the default priority. In the trial, 20 runs
 of each version gave two queries without the rule and one with it.
 
+**A passing test does not prove the rule is in place.** In the same trial, changing
+a filter on page 7 gave one query even without it, because Pavlov happened to pick
+the page change first. It promises no order between requests of equal priority. So
+this is checked with the model checker, which tries every order, and not only with
+examples.
+
+The rule joins the changes from one event. Separate events, such as typing "ea" and
+then "east", can still cause a query each:
+
+- Filter boxes wait for a pause in typing, with `pavlov-input-debounce-ms`, before
+  they send anything.
+- A newer query cancels the older one. See
+  [Results that arrive late](#results-that-arrive-late).
+
 A bthread is also notified when its own request is selected. A step function must
 check the event type before it requests again, or it never stops. The trial hit
 this too.
