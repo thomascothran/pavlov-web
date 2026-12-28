@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: proposed. No code yet.
+Status: phase 0 is done. See [Phases](#phases).
 
 ## Goal
 
@@ -115,7 +115,7 @@ DOM event -> :data-grid/sort-clicked -> parsed against the schema from config
                                           paging     -> part-changed :page
                                           query      -> query-requested
                                                           | subscriber,
-                                                          v virtual thread
+                                                          v thread pool
                                                         next.jdbc
                                                           |
                                           rows       <- rows-loaded
@@ -563,16 +563,21 @@ test must check memory use there.
 | `examples/web/deps.edn` | Add next.jdbc, HoneySQL and `duckdb_jdbc`. The DuckDB jar is 81 MB. The published library does not get it |
 | `client/runtime.cljs` | Accept extra subscribers, DOM event names, translators and `:prevent-default?`. The library already supports these. The runtime does not pass them on |
 | `client/main.cljs`, `routes.clj` | Register the demo page |
-| `devenv.nix` | Add the DuckDB command line, and `libstdc++` for the JVM |
+| `devenv.nix` | Add the DuckDB command line |
 | Root `deps.edn` | Add `pavlov-devtools` to `:test`, for model checks |
 | CI | Add a PostgreSQL service to the JVM job |
 
 The published library should need no changes.
 
-**Nix risk:** DuckDB's native library needs `libstdc++.so.6`, and this shell
-deliberately has no C++ toolchain, so DuckDB will probably fail to load at first.
-The fix is likely `LD_LIBRARY_PATH` set for the `clj` process alone. This is the
-first thing to try in phase 0.
+**DuckDB in the devenv shell needs no workaround.** Its native library needs
+`libstdc++.so.6`, which the shell does not provide, but Nix's own JVM has already
+loaded it. The DuckDB command line in nixpkgs is version 1.5.5, older than the
+2.0.1 driver.
+
+**Queries run on ordinary threads, not Pavlov's virtual ones.** A driver written in
+C, such as DuckDB's, holds the thread under a virtual one for the whole query.
+There are only about as many of those as processors, so a few slow queries would
+hold up every other virtual thread.
 
 ## Demo
 
@@ -612,7 +617,7 @@ cells. It proves that nothing depends on the telemetry table.
 
 Each ends with something that runs, with all suites passing.
 
-- [ ] **0. Setup.** DuckDB loads in devenv and CI. Demo data. A page with two
+- [x] **0. Setup.** DuckDB loads in devenv and CI. Demo data. A page with two
       grids, each listing 50 rows, over one WebSocket.
 - [ ] **1. Config and paging.** Config checks, column types, SQL compiler, count,
       page controls, cancelling, timeouts, errors. PostgreSQL in CI. The feature

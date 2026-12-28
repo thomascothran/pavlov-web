@@ -42,6 +42,7 @@ in
 
   packages = [
     pkgs.babashka
+    pkgs.duckdb
     pkgs.git
     pkgs.nodejs
   ];

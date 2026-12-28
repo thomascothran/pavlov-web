@@ -8,7 +8,7 @@ behavioral programming library.
 | Path | Contents |
 | --- | --- |
 | `modules/pavlov-web` | The published library. See its [README](modules/pavlov-web/README.md). |
-| `examples/web` | Example app: browser-only page, Game of Life, and a sign-up form. |
+| `examples/web` | Example app: browser-only page, Game of Life, a sign-up form, and the start of a [data grid](examples/web/src/pavlov_web_example/data_grid/PLAN.md). |
 | `dev/dev.clj` | Development entry point. |
 
 Check out [pavlov](https://github.com/thomascothran/pavlov) next to this
@@ -26,7 +26,7 @@ devenv up
 
 | Service | Address |
 | --- | --- |
-| Example app | <http://localhost:5080/browser-only>, `/game-of-life` and `/sign-up` |
+| Example app | <http://localhost:5080/browser-only>, `/game-of-life`, `/sign-up` and `/data-grid` |
 | nREPL (with shadow-cljs and piggieback) | 9908 |
 | shadow-cljs UI | <http://localhost:9640> |
 

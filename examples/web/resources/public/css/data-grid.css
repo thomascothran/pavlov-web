@@ -1,0 +1,62 @@
+/* The data grid's structure and default look. Set the --dg- variables on
+   .data-grid to change it. Your own CSS wins, because these rules are in a
+   layer. The full themes come later: see data_grid/PLAN.md. */
+@layer data-grid {
+  .data-grid {
+    --dg-bg: #0e0e0e;
+    --dg-bg-header: #131313;
+    --dg-border: #262626;
+    --dg-text: #ffffff;
+    --dg-text-dim: #adaaaa;
+    --dg-accent: #8ff5ff;
+    --dg-row-height: 34px;
+    --dg-max-height: 60vh;
+    --dg-font: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+    max-height: var(--dg-max-height);
+    overflow: auto;
+    border: 1px solid var(--dg-border);
+    background: var(--dg-bg);
+    color: var(--dg-text);
+    font: 0.8125rem / 1.2 var(--dg-font);
+  }
+
+  .data-grid__header {
+    position: sticky;
+    top: 0;
+    background: var(--dg-bg-header);
+    color: var(--dg-accent);
+  }
+
+  /* --dg-columns is set on the table, so one change resizes every row. */
+  .data-grid__row {
+    display: grid;
+    grid-template-columns: var(--dg-columns);
+    align-items: center;
+    min-height: var(--dg-row-height);
+    border-bottom: 1px solid var(--dg-border);
+  }
+
+  .data-grid__heading,
+  .data-grid__cell {
+    overflow: hidden;
+    padding: 0 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .data-grid .is-number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .data-grid__status {
+    margin: 0;
+    padding: 0.75rem;
+    color: var(--dg-text-dim);
+  }
+
+  .data-grid__status:empty {
+    display: none;
+  }
+}
