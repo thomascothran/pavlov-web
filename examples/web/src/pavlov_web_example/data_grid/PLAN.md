@@ -120,8 +120,8 @@ client events it accepts, its part of the SQL, and its region of the page.
 | `filtering` | Filters and their errors | Nothing |
 | `grouping` | Group columns and the focused group | Nothing |
 | `open-groups` | Open groups, and the page of each | New rows, to forget old groups |
-| `paging` | Page and page size | Any part changing, to return to page 1 |
-| `counting` | Total for the main pager | Filters, grouping or scope changing |
+| `paging` | Page and page size | Changes to `:rows` or `:order`, to return to page 1 |
+| `counting` | Total for the main pager | Changes to `:rows` |
 | `columns` | Order, visibility, widths | Nothing |
 | `selection` | Selected keys | New rows, to mark those selected |
 | `export` | Download links | The latest query |
@@ -179,8 +179,14 @@ Every feature announces its state in the same form:
 
 ```clojure
 {:type :data-grid/part-changed :grid/id :telemetry
- :part :filters :value {:region [:= "east"]}}
+ :part :filters :value {:region [:= "east"]}
+ :affects #{:rows}}
 ```
+
+`:affects` says what kind of change it is: `:rows` (which rows match, or how they
+are grouped), `:order`, `:columns` or `:page`. Others react to the kind, not to a
+feature's name. So a new search feature resets the page and the count without
+edits to either, and hiding a column does neither.
 
 `query` keeps the latest value of each part without knowing what any means. The
 SQL compiler applies the `:sql` function for each part, in a fixed order of
@@ -245,7 +251,9 @@ renaming anything.
 
 Rows, counts and the rows of a group are all loaded with `query-requested`, which
 names its `:purpose`. After a reconnect, `resume` announces the saved parts as
-`view-restored`, and each feature takes back its own.
+`view-restored`, and each feature takes back its own. Those announcements have an
+empty `:affects`, so that restoring the filters does not lose the page. The rows
+and the count are requested again anyway.
 
 `selection-changed` contains the row keys as database values. It is the hook for
 the host app.
