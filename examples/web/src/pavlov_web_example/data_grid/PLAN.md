@@ -25,6 +25,8 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
    demo that uses it lives in `data_grid_demo/`. A test enforces this, because it
    is what makes copying the folder work.
 6. It works from both ClojureScript and Squint, like the other pages.
+7. Each feature is a module of small bthreads. Features share events and nothing
+   else. See [Modules](#modules).
 
 ## Decisions made
 
@@ -33,6 +35,9 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 | Where the code lives | Inside `examples/web`, not a new module |
 | Server runtime for each connection | Written here with no grid knowledge, to move into pavlov-web later (step 6 of `todo.md`) |
 | First version includes | Column layout, keyboard navigation, row selection, CSV export |
+| Databases | DuckDB and PostgreSQL are supported and tested. Others need a dialect entry |
+| Paging with groups | The main pager counts top-level groups. Each open group has its own pager. Any group can be focused |
+| Bthreads | Split by feature, and coupled only through events |
 
 ## Config
 
@@ -56,7 +61,7 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
    :sort      [[:seen-at :desc]]
    :page-size 50
    :page-sizes [25 50 100]
-   :max-group-depth 3
+   :grouping  {:max-depth 3 :max-open 10 :page-size 50}
    :count     :exact                     ; or :none for very large sources
    :selection {:max 1000}
    :export    {:max-rows 100000}
@@ -90,53 +95,125 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 ## Architecture
 
 ```text
-Browser bprogram                          Server bprogram, one per connection
-----------------                          -----------------------------------
-DOM event -> :data-grid/sort-clicked ---> parse against schema from config
-                                          view-state bthread
-                                            -> :data-grid/view-changed
-                                          loading bthread
-                                            -> :data-grid/query-requested
-                                                 | subscriber, virtual thread
-                                                 v
-                                               next.jdbc
-                                                 |
-                                            <- :data-grid/rows-loaded
-DOM op <-- one innerHTML op ------------- rendering bthread
+Browser bprogram                        Server bprogram, one per connection
+----------------                        -----------------------------------
+DOM event -> :data-grid/sort-clicked -> parsed against the schema from config
+                                          sorting    -> part-changed :sort
+                                          paging     -> part-changed :page
+                                          query      -> query-requested
+                                                          | subscriber,
+                                                          v virtual thread
+                                                        next.jdbc
+                                                          |
+                                          rows       <- rows-loaded
+DOM ops <------------------------------- rows, sorting, paging, ...
 ```
 
-### Namespaces
+### Modules
+
+A feature owns one piece of state and everything about it: its bthreads, the
+client events it accepts, its part of the SQL, and its region of the page.
+
+| Feature | Owns | Listens to other features for |
+| --- | --- | --- |
+| `sorting` | Sort order | Nothing |
+| `filtering` | Filters and their errors | Nothing |
+| `grouping` | Group columns and the focused group | Nothing |
+| `open-groups` | Open groups, and the page of each | New rows, to forget old groups |
+| `paging` | Page and page size | Any part changing, to return to page 1 |
+| `counting` | Total for the main pager | Filters, grouping or scope changing |
+| `columns` | Order, visibility, widths | Nothing |
+| `selection` | Selected keys | New rows, to mark those selected |
+| `export` | Download links | The latest query |
+| `resume` | Restoring a view after a reconnect | Any part changing |
+
+Three core bthreads belong to no feature:
+
+- `query` gathers the parts into one request
+- `rows` accepts results and shows them
+- `notices` shows failures
+
+On the server a feature is a plain map, and a grid is a vector of them:
+
+```clojure
+(def sorting
+  {:id            :sorting
+   :client-events client-events   ; config -> Malli entries
+   :bthreads      make-bthreads   ; config -> {name bthread}
+   :sql           {:sort add-sort}}) ; part -> (fn [query value config])
+
+(make-grid config {:datasource ds
+                   :features   (conj data-grid/default-features my-feature)})
+```
+
+This is data to merge, not a framework: bthreads are ordinary `b/scenario` and
+`b/step` calls with literal bids. Two features that use the same bthread name,
+event type or part are an error at startup.
+
+### Coupling rules
+
+1. **Events are the only contact.** A bthread never reads another's state, and no
+   atom is shared between them.
+2. **Each fact has one owner.** Only `sorting` requests a `:sort` part. Anyone may
+   listen.
+3. **Say what happened, not what others should do.** `filtering` announces new
+   filters. It does not tell `paging` to go to page 1. That is paging's own rule.
+4. **Feature namespaces do not require each other.** They may require only
+   `view.cljc` and Pavlov. A test checks this.
+5. **Each selector has one owner.** The core draws bare headers and rows, then
+   announces `header-shown` and `page-shown`. Features then mark their own
+   attributes, such as `aria-sort` and `aria-selected`.
+6. **No IO in feature bthreads.** They request `query-requested`. A subscriber
+   does the work, so tests and the model checker can replace it.
+7. **Prefer a scenario for each story** over one bthread with many cases. A
+   running query and an open group each get their own bthread, spawned when the
+   story starts and retired when it ends.
+
+The test of the design: removing a feature from the vector leaves a working grid
+without it, and adding search across columns needs one new file and no edits to
+the others.
+
+### How features combine into a query
+
+Every feature announces its state in the same form:
+
+```clojure
+{:type :data-grid/part-changed :grid/id :telemetry
+ :part :filters :value {:region [:= "east"]}}
+```
+
+`query` keeps the latest value of each part without knowing what any means. The
+SQL compiler applies the `:sql` function for each part, in a fixed order of
+stages: source, scope, where, group, order, page.
+
+One click can change several parts. A filter change also sends the grid back to
+page 1. `query` therefore requests at `:priority -10`, below the features, so it
+runs only when they have all reacted. We tried this: changing a filter on page 7
+returned to page 1 with one query, though neither `paging` nor `filtering` knew
+of the other.
+
+### Files
 
 | File | Contents |
 | --- | --- |
 | `data_grid/config.clj` | Config schema, defaults, column types from metadata |
-| `data_grid/events.clj` | Malli schema of client events, built from the config |
-| `data_grid/view.cljc` | View state as pure functions: sort, filter, group, page |
-| `data_grid/sql.clj` | View state to HoneySQL. The only place that makes SQL |
+| `data_grid/view.cljc` | Pure functions and event constructors shared by features |
+| `data_grid/core.cljc` | The `query`, `rows` and `notices` bthreads |
+| `data_grid/features/*.cljc` | One file for each feature in the table |
+| `data_grid/grid.clj` | Merges features and config into a grid |
+| `data_grid/sql.clj` | Runs the features' SQL functions, with the dialect map |
 | `data_grid/db.clj` | Runs, times out and cancels queries |
-| `data_grid/bthreads.cljc` | Server bthreads |
-| `data_grid/html.clj` | Chassis markup |
+| `data_grid/html.clj` | Chassis markup for the shell, headers and rows |
 | `data_grid/export.clj` | CSV streaming |
 | `data_grid/connection.clj` | One bprogram per WebSocket. Knows nothing of grids |
-| `data_grid/client.cljc` | Browser bthreads and event translators |
+| `data_grid/client/*.cljc` | One file for each browser bthread, plus translators |
 | `data_grid/routes.clj` | Page fragment, WebSocket and export routes |
 | `data_grid_demo/` | Config, demo data, page |
 | `resources/public/css/data-grid.css` | Structure and themes |
 
 Bthreads are `.cljc` so that browser and server bthreads can be put together in
-one program on the JVM and model checked.
-
-### Server bthreads
-
-| Bthread | Story |
-| --- | --- |
-| `view-state` | A user's intent changes the view. Changing a filter, sort or group returns to page 1 |
-| `load-rows` | When the view changes, request its rows. Only the newest request counts |
-| `count-rows` | When filters change, count. Paging and sorting reuse the count |
-| `expand-group` | Opening a group loads its first children. "Show more" loads the next |
-| `selection` | Track selected keys across pages, up to `:max` |
-| `export` | Turn the current view into a one-time download link |
-| `render-*` | Turn facts such as `rows-loaded` into DOM ops. Only these know selectors |
+one program on the JVM and model checked. HTML is made in a subscriber or by a
+function passed in, so features do not depend on Chassis.
 
 ### Browser bthreads
 
@@ -148,22 +225,27 @@ one program on the JVM and model checked.
 | `connection-status` | The server cannot report its own absence |
 | `resume` | After a reconnect, sends back the last view the server confirmed |
 
-Everything else is forwarded to the server.
+They follow the same coupling rules. Everything else is forwarded to the server.
 
 ### Events
 
 - Client to server: `sort-clicked`, `filter-changed`, `filters-cleared`,
-  `group-toggled`, `group-expanded`, `group-collapsed`, `more-children`,
-  `page-requested`, `page-size-changed`, `column-moved`, `column-resized`,
-  `column-visibility-toggled`, `row-toggled`, `page-selection-toggled`,
-  `export-clicked`, `resume`.
-- Inside the server: `view-changed`, `query-requested`, `rows-loaded`,
-  `query-failed`, `count-loaded`, `selection-changed`.
+  `group-toggled`, `group-opened`, `group-closed`, `group-page-requested`,
+  `group-focused`, `focus-left`, `page-requested`, `page-size-changed`,
+  `column-moved`, `column-resized`, `column-visibility-toggled`, `row-toggled`,
+  `page-selection-toggled`, `export-clicked`, `resume-requested`.
+- Inside the server: `part-changed`, `query-requested`, `rows-loaded`,
+  `query-failed`, `view-restored`, `header-shown`, `page-shown`,
+  `selection-changed`.
 - Server to client, besides DOM ops: `page-shown`, `view-confirmed`.
 
 All are in the `:data-grid/` namespace and carry `:grid/id`. The first version
 supports one grid per page. The ID is there so that several can be added without
 renaming anything.
+
+Rows, counts and the rows of a group are all loaded with `query-requested`, which
+names its `:purpose`. After a reconnect, `resume` announces the saved parts as
+`view-restored`, and each feature takes back its own.
 
 `selection-changed` contains the row keys as database values. It is the hook for
 the host app.
@@ -183,9 +265,9 @@ on reconnect.
 
 ### Results that arrive late
 
-Each query has a `:request/id`. `load-rows` waits with
-`{:wait-where {:data-grid/rows-loaded {:request/id id}}}`, so an older result
-matches nothing and is dropped. The older statement is also cancelled, so quick
+Each query has a `:request/id`. `rows` spawns a scenario for each query, which
+waits with `{:wait-where {:data-grid/rows-loaded {:request/id id}}}` and is
+retired by the next query. An older result matches nothing and is dropped. The older statement is also cancelled, so quick
 typing in a filter does not pile up work on the database.
 
 ### Clicks on a page that has gone
@@ -248,15 +330,34 @@ dialect entry. SQL Server and Oracle also need different paging.
 
 ## Grouping
 
-- Choose up to `:max-group-depth` columns, by dragging a header to the group bar
+- Choose up to `:max-depth` columns, by dragging a header to the group bar
   or from the column menu.
 - The page then lists groups of the first column, each with its count and
   aggregates. Paging counts these top-level groups.
-- Opening a group loads the next level, or its first rows, inside the page. "Show
-  more" adds the next batch. Closed groups cost nothing.
+- Opening a group loads one page of the next level, or of its rows, below the
+  group. Closed groups cost nothing.
+- **Each open group has its own pager**, such as "1–50 of 3,200,000". Another page
+  replaces the rows shown, and does not add to them. The total is the group's own
+  count, so it needs no query.
+- **Focus** makes a group the whole grid. Its value becomes a condition, that
+  level of grouping goes away, and the main pager takes over. A breadcrumb leads
+  back. This is the way to work through a large group. The inline pager is for a
+  quick look.
+- **At most `:max-open` groups are open**, 10 by default. Opening another closes
+  the oldest. The page therefore has a fixed limit on rows, whatever the size of
+  the groups.
 - The aggregates are computed by the database over the whole group, not over the
   rows shown.
 - `null` is a group of its own, and is matched with `is null`.
+
+With millions of rows in a group, the browser and server do no extra work, but
+the database does:
+
+- The first pages of a group are fast with an index on the group column and the
+  sort column. Without one, the database scans and sorts to find them.
+- Deep pages in a group are as slow as deep pages elsewhere.
+- Aggregates read every matching row. For very large tables, use a view with the
+  totals ready, or leave the aggregates out of the config.
 
 ## Look and theming
 
@@ -347,14 +448,19 @@ Paper theme. It exists to prove that nothing depends on the telemetry table.
 
 - **SQL:** each view state gives the expected rows on DuckDB. The same tests run
   on PostgreSQL when `PG_TEST_URL` is set, as it is in CI.
+- **Features alone:** each feature runs in a program with no other, driven by
+  events. A feature that cannot be tested this way is too coupled.
+- **Any combination:** the grid works with each feature left out in turn.
 - **Generated views:** for random valid view states, walking through the pages
   returns every matching row exactly once.
 - **Bad clients:** unknown columns, forbidden operators, wrong types, SQL in
   values, and old page numbers.
-- **Model checks:** browser and server bthreads together, with a database and
+- **Model checks:** each feature alone, then browser and server bthreads together, with a database and
   network that can delay, reorder and fail:
   - rows from an old request are never shown after a newer request
   - the grid never stays in a loading state
+  - a click that changes several parts causes one query
+  - no more than `:max-open` groups are open
   - after a reconnect, the grid shows the last confirmed view
 - **Browser:** the main paths in Chrome, for both compilers.
 
@@ -365,10 +471,11 @@ Each ends with something that runs, with all suites passing.
 - [ ] **0. Setup.** DuckDB loads in devenv and CI. Demo data. A page listing 50
       rows over a WebSocket, with the connection runtime.
 - [ ] **1. Config and paging.** Config checks, column types, SQL compiler, count,
-      page controls, cancelling, timeouts, errors. PostgreSQL in CI.
+      page controls, cancelling, timeouts, errors. PostgreSQL in CI. The feature
+      map and coupling test, with `paging` as the first feature.
 - [ ] **2. Sorting and filtering.** Including sorting by several columns.
 - [ ] **3. Look.** Cyber and Paper themes, loading, empty and error states.
-- [ ] **4. Grouping.** Group bar, lazy children, aggregates.
+- [ ] **4. Grouping.** Group bar, aggregates, open groups with pagers, focus.
 - [ ] **5. Browser bthreads.** Column resize, reorder and hide. Active cell.
       Offline and resume.
 - [ ] **6. Selection and export.**
