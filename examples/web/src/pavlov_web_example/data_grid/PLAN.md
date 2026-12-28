@@ -82,8 +82,10 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 - **`:row-key`** makes the sort order total, so rows do not repeat or vanish
   between pages. It may be left out, for a view without a key. Selection is then
   off, and a config that asks for it is an error.
-- **`:bthreads`** lets the host app add behavior without editing the grid. A rule
-  such as "no export unless filtered" is one more bthread that blocks an event.
+- **`:bthreads`** lets the host app add behavior without editing the grid. For
+  example, one that waits on `selection-changed` and updates a detail panel. A
+  rule that refuses an action must answer it, not just block it, for the reason
+  in [Blocked clicks are replayed](#blocked-clicks-are-replayed).
 
 ## Architecture
 
