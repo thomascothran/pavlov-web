@@ -14,7 +14,7 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 
 ### Rules
 
-1. The browser holds one page of rows, as HTML. It never holds the result set.
+1. The browser holds one page of rows for each grid, as HTML. It never holds the result set.
 2. The server owns the state: sort, filters, groups, page, column order and
    selection. The browser owns only what must react at once: the drag in
    progress and the active cell.
@@ -38,6 +38,9 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 | Databases | DuckDB and PostgreSQL are supported and tested. Others need a dialect entry |
 | Paging with groups | The main pager counts top-level groups. Each open group has its own pager. Any group can be focused |
 | Bthreads | Split by feature, and coupled only through events |
+| Grids on a page | Any number, from phase 0. They may be linked, as in a master and detail view |
+| Page refresh | Sort, filters, grouping, page and columns are kept in the URL |
+| Custom cells | A render function for a column, returning Hiccup |
 
 ## Config
 
@@ -67,11 +70,18 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
    :export    {:max-rows 100000}
    :timeout-seconds 10})
 
-(data-grid/make-grid telemetry
-  {:datasource ds
-   :dialect    :postgres
-   :scope      (fn [request] [:= :tenant_id (get-in request [:session :tenant])])
-   :bthreads   (fn [request] {...})})
+(def telemetry-grid
+  (data-grid/make-grid telemetry
+    {:datasource ds
+     :dialect    :postgres
+     :scope      (fn [request] [:= :tenant_id (get-in request [:session :tenant])])
+     :cells      {:region {:render (fn [{:keys [value row]}]
+                                     [:a.badge {:href (str "/regions/" value)} value])}}}))
+
+(def page
+  (data-grid/make-page
+    {:grids    {:telemetry telemetry-grid}   ; grid ID -> grid
+     :bthreads (fn [request] {...})}))
 ```
 
 - **The config is plain EDN.** The datasource and functions go in the second
@@ -87,6 +97,9 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 - **`:row-key`** makes the sort order total, so rows do not repeat or vanish
   between pages. It may be left out, for a view without a key. Selection is then
   off, and a config that asks for it is an error.
+- **`:cells`** draws a column's cells. See [Custom cells](#custom-cells).
+- **`make-page`** names the grids on a page. The same grid may appear twice, under
+  two IDs. A browser can only reach the grids that its page names.
 - **`:bthreads`** lets the host app add behavior without editing the grid. For
   example, one that waits on `selection-changed` and updates a detail panel. A
   rule that refuses an action must answer it, not just block it, for the reason
@@ -95,7 +108,7 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 ## Architecture
 
 ```text
-Browser bprogram                        Server bprogram, one per connection
+Browser bprogram, one per page          Server bprogram, one per page
 ----------------                        -----------------------------------
 DOM event -> :data-grid/sort-clicked -> parsed against the schema from config
                                           sorting    -> part-changed :sort
@@ -109,6 +122,40 @@ DOM event -> :data-grid/sort-clicked -> parsed against the schema from config
 DOM ops <------------------------------- rows, sorting, paging, ...
 ```
 
+### Several grids on a page
+
+A page has one WebSocket and one server bprogram, whatever the number of grids.
+Each grid adds its own set of bthreads, named by grid ID and bthread name.
+
+- Every event carries `:grid/id`, and every bthread waits for its own grid:
+  `{:wait-where {:data-grid/sort-clicked {:grid/id :orders}}}`. A plain `:wait-on`
+  or `:block` would match every grid, so feature code may not use one on a
+  `:data-grid/` event. A test checks this.
+- Queries run outside the program, so a slow one in one grid does not hold up
+  another.
+- Selectors start with the grid's own element, `[data-grid-id="orders"]`.
+
+One program, rather than one for each grid, makes links between grids ordinary
+bthreads. Neither grid knows of the other:
+
+```clojure
+(defn show-lines-of-selected-order []
+  (b/step
+   (fn [_state event]
+     [nil (cond-> {:wait-where {:data-grid/selection-changed {:grid/id :orders}}}
+            (= :data-grid/selection-changed (:type event))
+            (assoc :request
+                   #{{:type :data-grid/condition-set
+                      :grid/id :order-lines
+                      :id :order
+                      :value (if-let [{:keys [id]} (first (:row-keys event))]
+                               [:= :order_id id]
+                               :none)}}))])))
+```
+
+A `conditions` feature owns these. The value `:none` shows an empty grid without a
+query, for when nothing is selected. Clients may not send `condition-set`.
+
 ### Modules
 
 A feature owns one piece of state and everything about it: its bthreads, the
@@ -118,6 +165,7 @@ client events it accepts, its part of the SQL, and its region of the page.
 | --- | --- | --- |
 | `sorting` | Sort order | Nothing |
 | `filtering` | Filters and their errors | Nothing |
+| `conditions` | Conditions set by the host's bthreads | Nothing |
 | `grouping` | Group columns and the focused group | Nothing |
 | `open-groups` | Open groups, and the page of each | New rows, to forget old groups |
 | `paging` | Page and page size | Changes to `:rows` or `:order`, to return to page 1 |
@@ -125,7 +173,7 @@ client events it accepts, its part of the SQL, and its region of the page.
 | `columns` | Order, visibility, widths | Nothing |
 | `selection` | Selected keys | New rows, to mark those selected |
 | `export` | Download links | The latest query |
-| `resume` | Restoring a view after a reconnect | Any part changing |
+| `resume` | Restoring a view after a reconnect or from the URL | Any part changing |
 
 Three core bthreads belong to no feature:
 
@@ -192,11 +240,37 @@ edits to either, and hiding a column does neither.
 SQL compiler applies the `:sql` function for each part, in a fixed order of
 stages: source, scope, where, group, order, page.
 
-One click can change several parts. A filter change also sends the grid back to
-page 1. `query` therefore requests at `:priority -10`, below the features, so it
-runs only when they have all reacted. We tried this: changing a filter on page 7
-returned to page 1 with one query, though neither `paging` nor `filtering` knew
-of the other.
+One click can change several parts, and each change alone would call for a query.
+In this trace from a trial, two grids are linked, the lines grid is on page 3, and
+the user selects order 42:
+
+```text
+selection-changed  orders
+condition-set      lines   order_id = 42
+part-changed       lines   :condition
+query-requested    lines   page 3 of order 42     <- wasted, and wrong
+part-changed       lines   :page 1
+query-requested    lines   page 1 of order 42
+```
+
+The first query asks for page 3 of an order that may have one page. `query`
+therefore requests at `:priority -10`, below the features, so it runs only when
+they have all reacted. The same click then gives:
+
+```text
+selection-changed  orders
+condition-set      lines   order_id = 42
+part-changed       lines   :condition
+part-changed       lines   :page 1
+query-requested    lines   page 1 of order 42
+```
+
+Every feature must therefore react at the default priority. In the trial, 20 runs
+of each version gave two queries without the rule and one with it.
+
+A bthread is also notified when its own request is selected. A step function must
+check the event type before it requests again, or it never stops. The trial hit
+this too.
 
 ### Files
 
@@ -211,7 +285,7 @@ of the other.
 | `data_grid/db.clj` | Runs, times out and cancels queries |
 | `data_grid/html.clj` | Chassis markup for the shell, headers and rows |
 | `data_grid/export.clj` | CSV streaming |
-| `data_grid/connection.clj` | One bprogram per WebSocket. Knows nothing of grids |
+| `data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
 | `data_grid/client/*.cljc` | One file for each browser bthread, plus translators |
 | `data_grid/routes.clj` | Page fragment, WebSocket and export routes |
 | `data_grid_demo/` | Config, demo data, page |
@@ -230,6 +304,7 @@ function passed in, so features do not depend on Chassis.
 | `active-cell` | Arrow keys must move focus at once, and focus must survive a new page |
 | `connection-status` | The server cannot report its own absence |
 | `resume` | After a reconnect, sends back the last view the server confirmed |
+| `url` | Only the browser has the address bar. Keeps the confirmed view there |
 
 They follow the same coupling rules. Everything else is forwarded to the server.
 
@@ -240,14 +315,12 @@ They follow the same coupling rules. Everything else is forwarded to the server.
   `group-focused`, `focus-left`, `page-requested`, `page-size-changed`,
   `column-moved`, `column-resized`, `column-visibility-toggled`, `row-toggled`,
   `page-selection-toggled`, `export-clicked`, `resume-requested`.
-- Inside the server: `part-changed`, `query-requested`, `rows-loaded`,
+- Inside the server: `part-changed`, `condition-set`, `query-requested`, `rows-loaded`,
   `query-failed`, `view-restored`, `header-shown`, `page-shown`,
   `selection-changed`.
 - Server to client, besides DOM ops: `page-shown`, `view-confirmed`.
 
-All are in the `:data-grid/` namespace and carry `:grid/id`. The first version
-supports one grid per page. The ID is there so that several can be added without
-renaming anything.
+All are in the `:data-grid/` namespace and carry `:grid/id`.
 
 Rows, counts and the rows of a group are all loaded with `query-requested`, which
 names its `:purpose`. After a reconnect, `resume` announces the saved parts as
@@ -257,6 +330,51 @@ and the count are requested again anyway.
 
 `selection-changed` contains the row keys as database values. It is the hook for
 the host app.
+
+## The view in the URL
+
+The view is kept in the URL's fragment, one entry for each grid:
+
+```text
+/orders#orders=...&order-lines=...
+```
+
+- **A fragment, not a query string**, because browsers do not send fragments to
+  the server. Filter values then stay out of server logs. They are still in the
+  browser's history and in any link a user shares.
+- It holds sort, filters, grouping and focus, page, page size, and column order
+  and visibility. It leaves out selection, open groups, widths and conditions set
+  by the host.
+- The server sends `view-confirmed` after each change. The `url` bthread requests
+  the new address, and a subscriber calls `history.replaceState`. Back therefore
+  leaves the page, and does not undo filters one at a time.
+- On load, `resume` sends the fragment as `resume-requested`, the same event as
+  after a reconnect. The grid makes one query, not one for the default view and
+  one for the restored view.
+- A link is client input. It is parsed like any other event. A part that is no
+  longer valid, such as a filter on a removed column, is left out, and the rest
+  still applies.
+- `:url? false` turns this off for a page that uses the fragment for its own
+  routes.
+
+## Custom cells
+
+```clojure
+:cells {:status {:render (fn [{:keys [value row]}]
+                           [:span {:class ["badge" (str "badge--" value)]} value])
+                 :needs  #{:severity}}}
+```
+
+- The function gets the database value and returns Hiccup. It is passed to
+  `make-grid`, so the config stays plain data.
+- `row` has the shown columns, and those in `:needs` even if they are hidden.
+- Chassis escapes text and attributes. It does not check that a link is safe, so
+  the README will warn against using a database value as a whole `:href`.
+- It runs on the server for each cell shown, so it must not do IO.
+- If it throws, the cell shows the plain value and the error is logged.
+- Cells may use `pavlov-on-click` with the host's own event. The host names the
+  events it accepts, with a schema, in `make-page`.
+- CSV export uses the plain value.
 
 ## Problems the design must handle
 
@@ -429,7 +547,7 @@ test must check memory use there.
 | Where | Change |
 | --- | --- |
 | `examples/web/deps.edn` | Add next.jdbc, HoneySQL and `duckdb_jdbc`. The DuckDB jar is 81 MB. The published library does not get it |
-| `client/runtime.cljs` | Accept extra DOM event names, translators and `:prevent-default?`. The library already supports these. The runtime does not pass them on |
+| `client/runtime.cljs` | Accept extra subscribers, DOM event names, translators and `:prevent-default?`. The library already supports these. The runtime does not pass them on |
 | `client/main.cljs`, `routes.clj` | Register the demo page |
 | `devenv.nix` | Add the DuckDB command line, and `libstdc++` for the JVM |
 | Root `deps.edn` | Add `pavlov-devtools` to `:test`, for model checks |
@@ -449,8 +567,9 @@ DuckDB `create table` statement. That took about a quarter of a second in our
 test. Each server process gets its own temporary file, because DuckDB lets only one
 process write to a file, and the browser tests run beside the dev server.
 
-`/data-grid-orders` uses a different config, over a query with a join, in the
-Paper theme. It exists to prove that nothing depends on the telemetry table.
+`/data-grid-orders` has two linked grids in the Paper theme: selecting an order
+shows its lines. One reads a query with a join, and has status badges as custom
+cells. It proves that nothing depends on the telemetry table.
 
 ## Tests
 
@@ -463,6 +582,9 @@ Paper theme. It exists to prove that nothing depends on the telemetry table.
   returns every matching row exactly once.
 - **Bad clients:** unknown columns, forbidden operators, wrong types, SQL in
   values, and old page numbers.
+- **Several grids:** two copies of one grid on a page do not affect each other.
+- **URL:** a view survives being written to a URL and read back. Links with
+  invalid parts open without them.
 - **Model checks:** each feature alone, then browser and server bthreads together, with a database and
   network that can delay, reorder and fail:
   - rows from an old request are never shown after a newer request
@@ -476,17 +598,19 @@ Paper theme. It exists to prove that nothing depends on the telemetry table.
 
 Each ends with something that runs, with all suites passing.
 
-- [ ] **0. Setup.** DuckDB loads in devenv and CI. Demo data. A page listing 50
-      rows over a WebSocket, with the connection runtime.
+- [ ] **0. Setup.** DuckDB loads in devenv and CI. Demo data. A page with two
+      grids, each listing 50 rows, over one WebSocket.
 - [ ] **1. Config and paging.** Config checks, column types, SQL compiler, count,
       page controls, cancelling, timeouts, errors. PostgreSQL in CI. The feature
       map and coupling test, with `paging` as the first feature.
-- [ ] **2. Sorting and filtering.** Including sorting by several columns.
+- [ ] **2. Sorting and filtering.** Including sorting by several columns. The view
+      in the URL, with `resume`. The `conditions` feature.
 - [ ] **3. Look.** Cyber and Paper themes, loading, empty and error states.
+      Custom cells.
 - [ ] **4. Grouping.** Group bar, aggregates, open groups with pagers, focus.
 - [ ] **5. Browser bthreads.** Column resize, reorder and hide. Active cell.
-      Offline and resume.
-- [ ] **6. Selection and export.**
+      Offline and reconnecting.
+- [ ] **6. Selection and export.** Linked grids, driven by selection.
 - [ ] **7. Reuse.** Second demo, model checks in full, and a README on using the
       grid in another project.
 
@@ -494,6 +618,6 @@ The model for late results is written in phase 1, with the behavior it checks.
 
 ## Later
 
-Editing cells, live updates when data changes, several grids on a page, keyset
-paging, endless scrolling, search across columns, filter lists read from the data,
-pivoting, saved views and views in the URL, pinned columns, shift-click ranges.
+Editing cells, live updates when data changes, keyset paging, endless scrolling,
+search across columns, filter lists read from the data, pivoting, saved views,
+pinned columns, shift-click ranges.
