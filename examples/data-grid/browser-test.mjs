@@ -262,6 +262,83 @@ test("a column can have several conditions", () =>
     assert.equal(await page.$eval(condition(2, "filter-from"), (e) => e.value), "");
   }));
 
+test("groups open inside each other, and a link keeps the grouping", async () => {
+  const grid = '[data-grid-id="telemetry"] ';
+  const toggles = `${grid}.data-grid__body > .data-grid__group-row .data-grid__group-toggle`;
+  const openGroup = `${grid}.data-grid__body > .data-grid__group-rows:not([hidden])`;
+  const text = (page, selector) => page.$eval(selector, (e) => e.textContent);
+  const waitForText = (page, selector, expected) =>
+    page.waitForFunction(
+      (selector, expected) =>
+        document.querySelector(selector)?.textContent.includes(expected),
+      { timeout: 10_000 },
+      selector,
+      expected,
+    );
+  let hash;
+  await withPage(async (page) => {
+    await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
+    const groupBy = async (column) => {
+      await page.click(`${grid}.data-grid__add-group`);
+      await page.click(`${grid}.data-grid__group-choice[data-column="${column}"]`);
+      await page.waitForSelector(
+        `${grid}.data-grid__group-choice[data-column="${column}"][hidden]`,
+      );
+    };
+    await groupBy("region");
+    await waitForText(page, `${grid}.data-grid__total`, "6 groups");
+    // The menu has closed, and the keyboard goes on where it was.
+    assert.equal(await page.$(`${grid}.data-grid__group-menu:popover-open`), null);
+    assert.ok(await page.$(`${grid}.data-grid__add-group:focus`));
+    await groupBy("status");
+    await waitForText(page, toggles, "ap-east");
+    // There is no room for more, so that button is gone.
+    await page.waitForSelector(`${grid}.data-grid__group-chip[data-place="1"]:focus`);
+
+    await page.waitForFunction(() => location.hash.includes("group=status"));
+    hash = await page.evaluate(() => location.hash);
+    assert.equal(hash, "#telemetry.group=region&telemetry.group=status");
+
+    // A group, with a group in it, with rows. The keyboard opens them too.
+    await page.focus(toggles);
+    await page.keyboard.press("Enter");
+    const inner = `${openGroup} .data-grid__group-toggle`;
+    await waitForText(page, inner, "critical");
+    assert.ok(await page.$(`${toggles}[aria-expanded="true"]:focus`));
+    await page.click(inner);
+    const innerRows = `${openGroup} .data-grid__group-rows:not([hidden])`;
+    await page.waitForSelector(`${innerRows} .data-grid__row`);
+    const cells = await page.$$eval(`${innerRows} .data-grid__row`, (rows) =>
+      rows.map((row) => [row.children[1].textContent, row.children[2].textContent]),
+    );
+    assert.equal(cells.length, 50);
+    assert.ok(cells.every(([region, status]) => region === "ap-east" && status === "critical"));
+    assert.match(
+      await text(page, `${innerRows} .data-grid__group-status`),
+      /^The first 50 of [0-9,]+ rows$/,
+    );
+
+    await page.click(toggles);
+    await page.waitForFunction(
+      (selector) => !document.querySelector(selector),
+      {},
+      openGroup,
+    );
+    await page.click(`${grid}.data-grid__group-chip[data-place="0"]`);
+    await waitForText(page, `${grid}.data-grid__total`, "3 groups");
+    assert.equal(await text(page, `${grid}.data-grid__group-chip`), "Status");
+  });
+  await withPage(async (page) => {
+    await waitForText(page, `${grid}.data-grid__total`, "6 groups");
+    assert.deepEqual(
+      await page.$$eval(`${grid}.data-grid__group-chip`, (chips) =>
+        chips.map((chip) => chip.textContent),
+      ),
+      ["Region", "Status"],
+    );
+  }, hash);
+});
+
 test("a grid without rows says so, and can be cleared", () =>
   withPage(async (page) => {
     const grid = '[data-grid-id="telemetry"] ';

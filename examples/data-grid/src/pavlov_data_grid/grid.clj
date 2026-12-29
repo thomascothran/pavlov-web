@@ -8,6 +8,8 @@
             [pavlov-data-grid.features.conditions :as conditions]
             [pavlov-data-grid.features.counting :as counting]
             [pavlov-data-grid.features.filtering :as filtering]
+            [pavlov-data-grid.features.grouping :as grouping]
+            [pavlov-data-grid.features.open-groups :as open-groups]
             [pavlov-data-grid.features.paging :as paging]
             [pavlov-data-grid.features.resume :as resume]
             [pavlov-data-grid.features.sorting :as sorting]
@@ -16,12 +18,16 @@
             [pavlov-data-grid.view :as view]))
 
 (def default-features
+  "Each changes the query after those before it. So `grouping` comes after the features
+  that filter and sort, and `open-groups` is last."
   [resume/feature
    conditions/feature
    sorting/feature
    filtering/feature
    counting/feature
-   paging/feature])
+   paging/feature
+   grouping/feature
+   open-groups/feature])
 
 (defn- grid-client-events
   "The events that a browser may send to a grid."
@@ -32,15 +38,18 @@
         features))
 
 (defn- make-bthreads
-  "The bthreads of one grid, with the grid's ID in their names."
+  "The bthreads of one grid, with the grid's ID in their names. Features find the
+  function that draws rows in the config that they get."
   [grid-id {:keys [config features] :as grid}]
-  (into {}
-        (for [bthreads (cons (core/make-bthreads grid-id (html/make-rows->html grid-id grid))
-                             (for [{:keys [bthreads]} features
-                                   :when bthreads]
-                               (bthreads grid-id config)))
-              [bthread-name bthread] bthreads]
-          [[grid-id bthread-name] bthread])))
+  (let [rows->html (html/make-rows->html grid-id grid)
+        config (assoc config :rows->html rows->html)]
+    (into {}
+          (for [bthreads (cons (core/make-bthreads grid-id rows->html)
+                               (for [{:keys [bthreads]} features
+                                     :when bthreads]
+                                 (bthreads grid-id config)))
+                [bthread-name bthread] bthreads]
+            [[grid-id bthread-name] bthread]))))
 
 (defn- check-features
   "Throw if two features, or a feature and the core, use the same name. One would
@@ -84,12 +93,18 @@
       suit depends on the column's type
     - `:options`, a vector of values for users to choose from. The filter is then
       `#{:=}` for one or `#{:in}` for several
+    - `:group?`, true if users may group by it
+    - `:aggregates`, a vector of what to show for a group: `:sum`, `:avg`, `:min` and
+      `:max` for a number, and the last two for a date or a time. Groups sort by the
+      first of them
   - `:row-key` lists the database columns that identify a row. Without it, the
     database may give rows in another order for each page, so that some are shown
     twice and others never
   - `:sort` is the order to begin with, such as `[[:seen-at :desc]]`
   - `:page-size` is the number of rows to show, 50 by default
   - `:page-sizes` are the sizes to choose from
+  - `:max-group-depth` is the most columns to group by at once, 3 by default
+  - `:group-page-size` is the number of rows that an open group shows, 50 by default
   - `:count` is `:exact`, or `:none` for a source that is too large to count
   - `:timeout-seconds` is the most time that a query may take, 10 by default
 

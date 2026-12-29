@@ -50,6 +50,26 @@
           (.format formatter temporal)
           (plain-text value))))))
 
+(defn make-aggregate->text
+  "Like `make-value->text`, for an aggregate of a column. An average can have many
+  decimals, and a sum of fractions can end in a very small one."
+  [{:keys [type format] :as column} aggregate]
+  (make-value->text (cond-> column
+                      (and (nil? format)
+                           (contains? #{:sum :avg} aggregate)
+                           (contains? #{:integer :decimal} type))
+                      (assoc :format "0.##"))))
+
+(defn make-value->group-label
+  "Return a function that takes a value to group by, and returns the text of its group."
+  [column]
+  (let [value->text (make-value->text column)]
+    (fn [value]
+      (cond
+        (nil? value) "No value"
+        (= "" value) "Empty text"
+        :else (value->text value)))))
+
 (def ^:private sample-of-type
   {:integer 1
    :decimal 1.5M

@@ -54,9 +54,12 @@
           (vals cells))))
 
 (defn- base-query
-  "The first page, without any features."
+  "The first page, without any features. `:result` is not SQL. It says what the rows
+  are: `:keys` names the values of a row, and `:group-by` is the column whose groups
+  they are, if they are groups."
   [{{:keys [source row-key page-size]} :config :as grid}]
-  (cond-> {:select (mapv second (selected grid))
+  (cond-> {:result {:keys (mapv first (selected grid))}
+           :select (mapv second (selected grid))
            :from [(from source)]
            :limit page-size}
     (seq row-key) (assoc :order-by (mapv vector row-key))))
@@ -82,20 +85,28 @@
 
 (defn page-query
   "The query for a page, with one row more than it shows. If that row exists,
-  there is another page. Return `{:query [sql & params] :limit limit}`, in which
-  `:limit` is the number of rows to show."
+  there is another page. Return `{:query [sql & params] :limit limit :result result}`,
+  in which `:limit` is the number of rows to show. See `base-query` for the result."
   [grid scope parts]
-  (let [query (compiled grid scope parts)]
-    {:query (render grid (update query :limit inc))
-     :limit (:limit query)}))
+  (let [{:keys [limit result] :as query} (compiled grid scope parts)]
+    {:query (render grid (-> query (dissoc :result) (update :limit inc)))
+     :limit limit
+     :result result}))
 
 (defn count-query
-  "The number of rows on all pages, as `[sql & params]`."
+  "The number of rows on all pages, or of groups if the rows are groups. Return
+  `{:query [sql & params] :result result}`."
   [grid scope parts]
-  (render grid
-          (-> (compiled grid scope parts)
-              (assoc :select [[[:count :*] :total]])
-              (dissoc :order-by :limit :offset))))
+  (let [{:keys [result group-by] :as query} (compiled grid scope parts)
+        query (dissoc query :result :order-by :limit :offset)
+        total [[[:count :*] :total]]]
+    {:query (render grid
+                    (if group-by
+                      {:select total
+                       :from [[(assoc query :select [[[:inline 1] :one]])
+                               :data_grid_groups]]}
+                      (assoc query :select total)))
+     :result result}))
 
 (defn columns-query
   "A query that has every column of the source and no rows. `grid` needs only a

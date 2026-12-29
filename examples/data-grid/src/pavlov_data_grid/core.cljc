@@ -59,19 +59,24 @@
     (b/scenario
      [{:wait-where {:data-grid/rows-loaded this-query
                     :data-grid/query-failed this-query}}
-      (fn [{{:keys [type rows more? reason]} :event}]
+      (fn [{{:keys [type rows group-by more? reason]} :event}]
         (if (= :data-grid/query-failed type)
           {:bid {:request #{{:type :data-grid/page-failed
                              :grid/id grid-id
                              :reason reason}}}}
           {:bid {:request #{(view/send-ops
                              [(view/set-property grid-id "data-grid__body"
-                                                 "innerHTML" (rows->html rows))
+                                                 "innerHTML"
+                                                 (rows->html {:address [request-id]
+                                                              :rows rows
+                                                              :group-by group-by}))
                               (view/set-property grid-id "data-grid__table"
                                                  "scrollTop" 0)])}}
            :state {:type :data-grid/page-shown
                    :grid/id grid-id
-                   :row-count (count rows)
+                   :address [request-id]
+                   :rows rows
+                   :group-by group-by
                    :more? more?}}))
       (fn [{page-shown :state}]
         {:bid (when page-shown
@@ -98,10 +103,10 @@
 
 (defn- status
   "What to tell the user after `event`. The state is for CSS."
-  [{:keys [type row-count reason]}]
+  [{:keys [type rows reason]}]
   (case type
     :data-grid/query-requested {:state "loading" :text "Loading"}
-    :data-grid/page-shown (if (zero? row-count)
+    :data-grid/page-shown (if (empty? rows)
                             {:state "empty" :text "No rows"}
                             {:state "shown" :text ""})
     :data-grid/page-failed {:state "failed" :text (failure-text reason)}))
@@ -127,7 +132,9 @@
          :next-step :first}))]))
 
 (defn make-bthreads
-  "Return `{name bthread}` for one grid. `rows->html` draws the rows."
+  "Return `{name bthread}` for one grid. `rows->html` draws the rows. It takes a map
+  with the `:rows`, their `:address`, which is a vector with the number of the query, and
+  `:group-by`, the column whose groups they are, if they are groups."
   [grid-id rows->html]
   {:query (make-query-bthread grid-id)
    :rows (make-rows-bthread grid-id rows->html)

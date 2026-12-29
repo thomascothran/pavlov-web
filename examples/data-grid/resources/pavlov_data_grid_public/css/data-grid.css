@@ -168,9 +168,10 @@
     min-height: 15rem;
   }
 
+  /* Above the lines beside open groups. */
   .data-grid__header {
     position: sticky;
-    z-index: 1;
+    z-index: 2;
     top: 0;
     border-bottom: 1px solid var(--dg-line-strong);
     background: var(--dg-bg-raised);
@@ -618,7 +619,7 @@
     display: none;
   }
 
-  .data-grid__filter-options {
+  .data-grid__menu {
     position-area: bottom span-right;
     position-try-fallbacks: flip-block, flip-inline;
     min-width: anchor-size(width);
@@ -638,12 +639,12 @@
   /* A browser that cannot put the list below its button shows it in the middle of
      the window. */
   @supports not (anchor-name: --data-grid) {
-    .data-grid__filter-options {
+    .data-grid__menu {
       min-width: 14rem;
       margin: auto;
     }
 
-    .data-grid__filter-options::backdrop {
+    .data-grid__menu::backdrop {
       background: rgb(0 0 0 / 0.45);
     }
   }
@@ -663,6 +664,243 @@
   .data-grid__filter-option {
     margin: 0;
     accent-color: var(--dg-accent);
+  }
+
+  /* Grouping */
+
+  .data-grid__toolbar {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--dg-line);
+    border-radius: var(--dg-radius) var(--dg-radius) 0 0;
+    background: var(--dg-bg-raised);
+  }
+
+  .data-grid__toolbar + .data-grid__frame {
+    border-radius: 0;
+  }
+
+  .data-grid__group-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .data-grid__group-bar-label {
+    margin-right: 0.375rem;
+    color: var(--dg-text-dim);
+    font-size: 0.923em;
+    font-weight: 600;
+    letter-spacing: var(--dg-heading-spacing);
+    text-transform: var(--dg-heading-case);
+  }
+
+  .data-grid__group-chip {
+    border-color: color-mix(in srgb, var(--dg-accent) 55%, transparent);
+    background-color: var(--dg-accent-soft);
+    color: var(--dg-accent);
+  }
+
+  .data-grid__group-chip::after {
+    margin-left: 0.5rem;
+    content: "×" / "";
+    opacity: 0.7;
+  }
+
+  /* From the outer groups to the inner ones. */
+  .data-grid__group-chip:not([data-place="0"], [hidden])::before {
+    position: absolute;
+    margin-left: -1.3rem;
+    color: var(--dg-text-dim);
+    content: "›" / "";
+    pointer-events: none;
+  }
+
+  .data-grid__group-chip:not([data-place="0"]) {
+    margin-left: 0.75rem;
+  }
+
+  .data-grid__add-group {
+    border-style: dashed;
+    color: var(--dg-text-dim);
+  }
+
+  .data-grid__group-choice {
+    display: block;
+    width: 100%;
+    padding: 0.45rem 0.75rem;
+    border: 1px solid transparent;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    font: var(--dg-font-size) / 1.2 var(--dg-font);
+    text-align: left;
+  }
+
+  .data-grid__group-choice:hover {
+    background: var(--dg-accent-soft);
+  }
+
+  .data-grid__body .data-grid__group-row {
+    background: color-mix(in srgb, var(--dg-accent) 4%, var(--dg-bg-raised));
+  }
+
+  .data-grid__group-label {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    height: 100%;
+    padding: 0 0.75rem 0 0;
+  }
+
+  .data-grid__group-toggle {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+    height: 100%;
+    min-height: calc(var(--dg-row-height) - 1px);
+    padding: 0 0.75rem;
+    border: 1px solid transparent;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .data-grid__group-toggle:only-child {
+    flex: 1;
+  }
+
+  .data-grid__group-arrow {
+    flex: none;
+    width: 0.45rem;
+    height: 0.6rem;
+    background: var(--dg-accent);
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+    transition: rotate 120ms;
+  }
+
+  .data-grid__group-toggle[aria-expanded="true"] .data-grid__group-arrow {
+    rotate: 90deg;
+  }
+
+  .data-grid__group-column {
+    color: var(--dg-text-dim);
+    font-size: 0.846em;
+    letter-spacing: var(--dg-heading-spacing);
+    text-transform: var(--dg-heading-case);
+  }
+
+  .data-grid__group-value {
+    overflow: hidden;
+    color: var(--dg-text-strong);
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  .data-grid__group-value.is-none {
+    color: var(--dg-text-dim);
+    font-style: italic;
+    font-weight: 400;
+  }
+
+  .data-grid__group-count {
+    padding: 0.125rem 0.5rem;
+    border-radius: 99px;
+    background: var(--dg-accent-soft);
+    color: var(--dg-accent);
+    font-size: 0.923em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .data-grid__group-unit {
+    opacity: 0.75;
+  }
+
+  .data-grid__group-row .data-grid__cell,
+  .data-grid__group-label {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* One below the other if they do not fit beside each other. */
+  .data-grid__group-row .data-grid__cell {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.125rem 0.875rem;
+    padding-block: 0.25rem;
+  }
+
+  .data-grid__group-row .is-number {
+    justify-content: end;
+  }
+
+  .data-grid__group-row .data-grid__cell:empty::after {
+    content: none;
+  }
+
+  .data-grid__aggregate-name {
+    color: var(--dg-text-dim);
+    font-size: 0.846em;
+  }
+
+  /* What is in a group is further in, with a line down its side. */
+  .data-grid__group-rows {
+    position: relative;
+    border-bottom: 1px solid var(--dg-line-strong);
+  }
+
+  .data-grid__group-rows::before {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--dg-level) * 1.25rem - 0.3rem);
+    width: 1px;
+    background: color-mix(in srgb, var(--dg-accent) 45%, transparent);
+    content: "";
+    pointer-events: none;
+  }
+
+  .data-grid__group-rows .data-grid__group-rows {
+    border-bottom: 0;
+  }
+
+  .data-grid__group-rows .data-grid__row > :first-child {
+    padding-left: calc(0.75rem + var(--dg-level) * 1.25rem);
+  }
+
+  .data-grid__group-rows .data-grid__group-row > :first-child {
+    padding-left: calc(var(--dg-level) * 1.25rem);
+  }
+
+  .data-grid__group-note {
+    display: flex;
+    align-items: center;
+    min-height: var(--dg-row-height);
+    padding-left: calc(0.75rem + var(--dg-level) * 1.25rem);
+    color: var(--dg-text-dim);
+  }
+
+  .data-grid__group-note:has(.data-grid__group-status:empty) {
+    display: none;
+  }
+
+  .data-grid__group-rows[data-state="failed"] > .data-grid__group-note {
+    color: var(--dg-bad);
+  }
+
+  .data-grid__group-retry {
+    margin-left: 0.75rem;
+  }
+
+  /* A quick answer then does not flash. */
+  .data-grid__group-rows[data-state="loading"] > .data-grid__group-note {
+    animation: data-grid-enter 200ms 150ms backwards;
   }
 
   /* What a grid says when it has no rows to show */

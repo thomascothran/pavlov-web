@@ -1,8 +1,11 @@
 (ns pavlov-data-grid.model-test
   "Try every order in which clicks and answers can come."
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is]]
             [pavlov-data-grid.features.counting :as counting]
             [pavlov-data-grid.features.filtering :as filtering]
+            [pavlov-data-grid.features.grouping :as grouping]
+            [pavlov-data-grid.features.open-groups :as open-groups]
             [pavlov-data-grid.features.paging :as paging]
             [pavlov-data-grid.features.resume :as resume]
             [pavlov-data-grid.features.sorting :as sorting]
@@ -214,3 +217,120 @@
 
 (deftest a-view-is-restored-as-a-whole
   (is (nil? (check-restoring))))
+
+;; Groups
+
+(defn- group-mark
+  "What the answer to a query has in it. It says which group and which query."
+  [group request-id]
+  (str "group " group " query " request-id ";"))
+
+(defn- make-group-answers-bthread
+  "Answer each query for groups or for rows in one. The value or the ID says which
+  query it is for."
+  []
+  (b/step
+   (fn [_state event]
+     [nil (cond-> {:wait-on #{:data-grid/query-requested}}
+            (= :data-grid/query-requested (:type event))
+            (assoc :bthreads
+                   (let [{:keys [purpose group parts] id :request/id} event
+                         answer (select-keys event [:grid/id :purpose :group :request/id])
+                         group-by (first (:grouping parts))
+                         mark (group-mark group id)]
+                     {[:answer purpose group id]
+                      (from-outside
+                       (b/scenario
+                        [{:request
+                          (cond-> #{(assoc answer
+                                           :type :data-grid/rows-loaded
+                                           :group-by group-by
+                                           :rows [(if group-by
+                                                    {:value mark :count 1}
+                                                    {:region mark})]
+                                           :more? false)}
+                            (= :group purpose)
+                            (conj (assoc answer :type :data-grid/query-failed
+                                         :reason :error)))}]))})))])))
+
+(defn- make-right-groups-bthread
+  "What is drawn in a group must be the answer to the last query for it, and the group
+  and those around it must be open on the page that is there. `open` has the last query
+  of each open group."
+  []
+  (b/step
+   (fn [open {:keys [type purpose group] id :request/id :as event}]
+     (let [inside? (fn [address] (= group (take (count group) address)))
+           close (fn [open] (into {} (remove (comp inside? key)) open))
+           open (case type
+                  :data-grid/query-requested
+                  (if (= :rows purpose) {} (assoc open group id))
+                  (:data-grid/group-opened :data-grid/group-closed) (close open)
+                  (or open {}))
+           drawn (for [{:keys [value selector]} (body-ops event)
+                       :let [[_ address] (re-find #"group-body\[data-group=\"([0-9.]+)" selector)]
+                       :when (and address (seq value))]
+                   [(mapv parse-long (str/split address #"\.")) value])]
+       [open
+        (cond-> {:wait-on #{:pavlov.web.server/send-event}
+                 :wait-where {:data-grid/query-requested {:grid/id :g}
+                              :data-grid/group-opened {:grid/id :g}
+                              :data-grid/group-closed {:grid/id :g}}}
+          (some (fn [[address html]]
+                  (not (and (contains? open address)
+                            (str/includes? html (group-mark address (get open address))))))
+                drawn)
+          (assoc :request #{{:type ::wrong-group :invariant-violated true}}))]))))
+
+(defn- check-groups
+  "Try `clicks` in any order, but those within one vector in theirs."
+  [clicks]
+  (check/check
+   {:bthreads
+    (#'grid/make-bthreads :g {:config {:columns [{:id :region :label "Region" :type :text
+                                                  :group? true}
+                                                 {:id :status :label "Status" :type :text
+                                                  :group? true}]
+                                       :page-size 50
+                                       :group-page-size 50
+                                       :max-group-depth 2}
+                              :features [searching grouping/feature open-groups/feature]})
+    :environment-bthreads
+    (into {:answers (make-group-answers-bthread)
+           :end {:request #{{:type :end :terminal true}} :priority ##-Inf}
+           :start (from-outside
+                   (b/scenario
+                    [{:request #{{:type :data-grid/grouping-added :grid/id :g
+                                  :column :region}}}
+                     {:request #{{:type :data-grid/grouping-added :grid/id :g
+                                  :column :status}}}
+                     {:request #{{:type :pavlov.web.server/connected}}}]))}
+          (map-indexed
+           (fn [i events]
+             [[:user i]
+              (from-outside
+               (b/scenario (into [{:wait-where {:data-grid/page-shown {:grid/id :g}}}]
+                                 (map (fn [event]
+                                        {:request #{(assoc event :grid/id :g)}}))
+                                 events)))]))
+          clicks)
+    :safety-bthreads
+    {:right-groups (make-right-groups-bthread)
+     :one-query (make-one-query-bthread)
+     :never-stuck (make-never-stuck-bthread)}
+    :possible #{:data-grid/page-shown}
+    :max-nodes 200000}))
+
+(def ^:private open-outer {:type :data-grid/group-opened :group [1 0]})
+(def ^:private open-inner {:type :data-grid/group-opened :group [1 0 0]})
+(def ^:private close-outer {:type :data-grid/group-closed :group [1 0]})
+
+(deftest a-group-shows-only-its-own-rows
+  (doseq [clicks [;; opening and closing again and again
+                  [[open-outer close-outer open-outer]]
+                  ;; a group in a group, while the outer one closes or loads again
+                  [[open-outer open-inner] [close-outer]]
+                  [[open-outer open-inner open-outer]]
+                  ;; a new page
+                  [[open-outer open-inner] [{:type :data-grid/search-clicked}]]]]
+    (is (nil? (check-groups clicks)) (pr-str clicks))))

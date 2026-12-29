@@ -11,16 +11,20 @@
   ["us-east" "us-west" "eu-north" "eu-central" "ap-south" "ap-east"])
 
 (def ^:private columns
+  ;; Users can group by region and status, and then see the aggregates of the others.
   [{:id :node :label "Node" :class "is-node" :sort? true :max-conditions 2
     :filter #{:contains :not-contains :=}}
-   {:id :region :label "Region" :sort? true :filter #{:in :not-in} :options regions}
-   {:id :status :label "Status" :sort? true :filter #{:=}
+   {:id :region :label "Region" :sort? true :group? true :filter #{:in :not-in} :options regions}
+   {:id :status :label "Status" :sort? true :group? true :filter #{:=}
     :options ["nominal" "degraded" "critical"]}
    {:id :latency :column :latency_ms :label "Latency (ms)" :format "0.0"
+    :aggregates [:avg :max]
     :sort? true :max-conditions 3 :filter #{:between :> :< :empty :not-empty}}
    {:id :packets :label "Packets" :format "#,##0"
+    :aggregates [:sum]
     :sort? true :filter #{:between :> :< :=}}
    {:id :seen-at :column :seen_at :label "Last seen" :format "d MMM yyyy, HH:mm:ss"
+    :aggregates [:max]
     :sort? true :filter #{:> :< :between}}])
 
 (def telemetry
@@ -153,8 +157,9 @@
       [:div
        [:h1 "Network telemetry"]
        [:p "A million made-up rows in DuckDB. Click a heading to sort, and Shift-click"
-        " to sort by several. Click a region to see its critical nodes. The address"
-        " keeps the view, so you can share it."]]
+        " to sort by several. Group by region and status, and open a group to see what"
+        " is in it. Click a region to see its critical nodes. The address keeps the"
+        " view, so you can share it."]]
       [:div {:class "themes" :role "group" :aria-label "Theme"}
        (theme-button "cyber" "Cyber")
        (theme-button "paper" "Paper")]]

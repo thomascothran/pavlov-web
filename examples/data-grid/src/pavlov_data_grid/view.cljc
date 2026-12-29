@@ -46,6 +46,13 @@
   [{:keys [id column]}]
   (or column id))
 
+(defn expression
+  "What to compare or to group by for a column, in HoneySQL. A type that the grid does
+  not know, such as an enum, goes by its text. `:as-text` is that of the dialect."
+  [{:keys [type] :as column} {:keys [as-text]}]
+  (cond-> (column-name column)
+    (= :other type) as-text))
+
 (defn html-id?
   "True if a keyword can be a part of HTML, of CSS selectors and of links as it
   is."
@@ -79,6 +86,18 @@
   "Match a class within one column, for use as the class in the functions below."
   [class column-id]
   (str class "[data-column=\"" (name column-id) "\"]"))
+
+(defn address-text
+  "The address of a group as an attribute, `data-group`. An address is the number of the
+  page's query, and then a position for each level of groups."
+  [address]
+  (str/join "." address))
+
+(defn group-class
+  "Match a class that belongs to one group, for use as the class in the functions
+  below."
+  [class address]
+  (str class "[data-group=\"" (address-text address) "\"]"))
 
 (defn set-property
   [grid-id class property value]

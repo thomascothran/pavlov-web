@@ -1,5 +1,5 @@
 (ns pavlov-data-grid.features.counting
-  "How many rows there are, on all pages.
+  "How many rows there are, on all pages, or how many groups if the grid shows those.
 
   It is a query of its own, so that the rows do not wait for it. A source that is
   too large to count can have `:count :none`."
@@ -14,11 +14,12 @@
   (view/send-ops [(view/set-property grid-id "data-grid__total" "textContent" text)]))
 
 (defn- total-text
-  [total]
-  (cond
-    (nil? total) "Total unknown"
-    (= 1 total) "1 row"
-    :else (str (view/grouped-digits total) " rows")))
+  [{:keys [total group-by]}]
+  (if (nil? total)
+    "Total unknown"
+    (str (view/grouped-digits total)
+         (if group-by " group" " row")
+         (when (not= 1 total) "s"))))
 
 (defn- make-count-bthread
   "Count the rows that `parts` give, and announce the total. It is nil if the
@@ -31,13 +32,13 @@
       {:request #{(show-text grid-id "Counting")}}
       {:wait-where {:data-grid/count-loaded this-query
                     :data-grid/query-failed this-query}}
-      (fn [{{:keys [total]} :event}]
+      (fn [{answer :event}]
         {:bid {:request #{{:type :data-grid/total-changed
                            :grid/id grid-id
-                           :total total}}}
-         :state total})
-      (fn [{total :state}]
-        {:bid {:request #{(show-text grid-id (total-text total))}}})]
+                           :total (:total answer)}}}
+         :state answer})
+      (fn [{answer :state}]
+        {:bid {:request #{(show-text grid-id (total-text answer))}}})]
      {:until-where {:data-grid/query-requested
                     (assoc query :request/id (inc request-id))}})))
 

@@ -116,6 +116,12 @@
           #":id has :options that are not of its type, :integer"
           {:columns [{:id :id :label "ID" :filter #{:in} :options [1 "two"]}]}
 
+          #":thing is of the type :text, which cannot have the aggregate :min"
+          {:columns [{:id :thing :column :thing_name :label "Name" :aggregates [:min]}]}
+
+          #":max-group-depth"
+          {:max-group-depth 0}
+
           #":filter .*should be"
           {:columns [{:id :id :label "ID" :filter #{:like}}]})))))
 

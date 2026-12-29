@@ -637,7 +637,7 @@
                :popovertarget popover-id
                :style (str "anchor-name: " anchor)}
       "Any"]
-     [:div {:class "data-grid__filter-options"
+     [:div {:class "data-grid__menu data-grid__filter-options"
             :id popover-id
             :popover "auto"
             :role "group"
@@ -784,10 +784,9 @@
   [:or condition [:is expression nil]])
 
 (defn- condition
-  [{:keys [type] :as column} [operator & values] {:keys [contains as-text] :as dialect}]
+  [column [operator & values] {:keys [contains] :as dialect}]
   (let [[value to] values
-        expression (cond-> (view/column-name column)
-                     (= :other type) as-text)]
+        expression (view/expression column dialect)]
     (case operator
       :all (into [:and] (map #(condition column % dialect)) values)
       :any (into [:or] (map #(condition column % dialect)) values)

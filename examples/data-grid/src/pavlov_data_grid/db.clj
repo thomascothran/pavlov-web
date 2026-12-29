@@ -72,18 +72,20 @@
 
 (defn- fetch-page
   [!running grid scope parts]
-  (let [{:keys [query limit]} (sql/page-query grid scope parts)
-        rows (rest (execute! !running grid query))
-        row-keys (mapv first (sql/selected grid))]
+  (let [{:keys [query limit result]} (sql/page-query grid scope parts)
+        rows (rest (execute! !running grid query))]
     {:type :data-grid/rows-loaded
-     :rows (mapv #(zipmap row-keys %) (take limit rows))
+     :rows (mapv #(zipmap (:keys result) %) (take limit rows))
+     :group-by (:group-by result)
      :more? (< limit (count rows))}))
 
 (defn- fetch-count
   [!running grid scope parts]
-  (let [[_names [total]] (execute! !running grid (sql/count-query grid scope parts))]
+  (let [{:keys [query result]} (sql/count-query grid scope parts)
+        [_names [total]] (execute! !running grid query)]
     {:type :data-grid/count-loaded
-     :total total}))
+     :total total
+     :group-by (:group-by result)}))
 
 (defn- failure
   "Drivers report a timeout in different ways, so this goes by the time taken."
@@ -98,7 +100,7 @@
   (let [started-at (System/nanoTime)
         result (try
                  (case purpose
-                   :rows (fetch-page !running grid scope parts)
+                   (:rows :group) (fetch-page !running grid scope parts)
                    :count (fetch-count !running grid scope parts))
                  (catch Throwable error
                    (when-not (:cancelled? @!running)
@@ -107,40 +109,72 @@
     (when-not (:cancelled? @!running)
       result)))
 
+(defn- outdated?
+  "True if `event` leaves nobody waiting for the answer to a query, which `query-key`
+  names. A new page has other groups, and a group that is closed or opened again has no
+  use for its old rows, nor for those of the groups inside it."
+  [event [grid-id purpose group :as query-key]]
+  (and (= grid-id (:grid/id event))
+       (case (:type event)
+         :data-grid/query-requested
+         (or (= query-key ((juxt :grid/id :purpose :group) event))
+             (and (= :group purpose) (= :rows (:purpose event))))
+
+         (:data-grid/group-opened :data-grid/group-closed)
+         (and (= :group purpose)
+              (= (:group event) (take (count (:group event)) group)))
+
+         false)))
+
 (defn make-subscriber
   "Return a subscriber for one browser's bprogram. It answers each
   `:data-grid/query-requested` with `:data-grid/rows-loaded`,
   `:data-grid/count-loaded` or `:data-grid/query-failed`.
 
-  A newer query cancels an older one with the same grid and purpose, which then
-  has no answer. When the browser disconnects, all of its queries are cancelled.
+  A query has the `:purpose` `:rows` or `:count`, or `:group` for the rows of the open
+  group at the address `:group`. A newer query cancels an older one with the same grid,
+  purpose and group, which then has no answer. A new page and a group that closes cancel
+  the queries of groups. When the browser disconnects, all of its queries are cancelled.
 
   - `:grids` is a map of grid ID to grid
   - `:scopes` is a map of grid ID to a HoneySQL condition, or nil, that limits
     what this browser may see"
   [{:keys [grids scopes]}]
-  (let [!queries (atom {})]
-    (fn [event program]
+  (let [!queries (atom {})
+        cancel-where! (fn [outdated?]
+                        (let [[before after]
+                              (swap-vals! !queries
+                                          #(into {} (remove (comp outdated? key)) %))]
+                          (doseq [[[grid-id :as query-key] running] before
+                                  :when (not (contains? after query-key))]
+                            (in-background "cancel" grid-id #(cancel! running)))))]
+    ;; This runs on the program's thread, so queries come and go here in the order of
+    ;; the events.
+    (fn [{grid-id :grid/id :as event} program]
       (case (:type event)
         :data-grid/query-requested
-        (let [{grid-id :grid/id :keys [purpose]} event
-              !running (atom {})
-              ;; This runs on the program's thread, so queries are put here in
-              ;; the order in which they were asked for.
-              [before] (swap-vals! !queries assoc [grid-id purpose] !running)]
-          (when-let [older (get before [grid-id purpose])]
-            (in-background "cancel" grid-id #(cancel! older)))
+        (let [query-key ((juxt :grid/id :purpose :group) event)
+              !running (atom {})]
+          (cancel-where! #(outdated? event %))
+          (swap! !queries assoc query-key !running)
           (in-background
            "query" grid-id
-           #(when-let [result (answer !running (get grids grid-id)
-                                      (get scopes grid-id) event)]
-              (bp/submit-event! program
-                                (merge (select-keys event [:grid/id :purpose :request/id])
-                                       result)))))
+           #(let [result (answer !running (get grids grid-id) (get scopes grid-id) event)]
+              (swap! !queries (fn [queries]
+                                (cond-> queries
+                                  (identical? !running (get queries query-key))
+                                  (dissoc query-key))))
+              (when result
+                (bp/submit-event! program
+                                  (merge (select-keys event [:grid/id :purpose :group
+                                                             :request/id])
+                                         result))))))
+
+        (:data-grid/group-opened :data-grid/group-closed)
+        (cancel-where! #(outdated? event %))
 
         :pavlov.web.server/disconnected
-        (doseq [[[grid-id _purpose] running] @!queries]
-          (in-background "cancel" grid-id #(cancel! running)))
+        (cancel-where! (constantly true))
 
         nil)
       nil)))

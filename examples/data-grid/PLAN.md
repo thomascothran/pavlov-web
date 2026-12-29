@@ -1,9 +1,10 @@
 # Data Grid Plan
 
-Status: phases 0 to 3b are done, and phase 4a is next. See [Phases](#phases).
+Status: phases 0 to 4a are done, and phase 4b is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
-`resume`, `conditions`, `sorting`, `filtering`, `counting` and `paging`, and the
+`resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `grouping` and
+`open-groups`, and the
 browser's `forward-events`, `resume` and `address`.
 
 ## Goal
@@ -98,9 +99,9 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 ```
 
 The keys that work now are `:label`, `:class`, `:source`, `:row-key`, `:sort`,
-`:page-size`, `:page-sizes`, `:count` and `:timeout-seconds`, and for a column `:id`,
-`:label`, `:column`, `:class`, `:format`, `:sort?`, `:filter`, `:options` and
-`:max-conditions`. Each feature brings its own keys, and a key that no feature knows is
+`:page-size`, `:page-sizes`, `:count`, `:max-group-depth`, `:group-page-size` and
+`:timeout-seconds`, and for a column `:id`, `:label`, `:column`, `:class`, `:format`,
+`:sort?`, `:filter`, `:options`, `:max-conditions`, `:group?` and `:aggregates`. Each feature brings its own keys, and a key that no feature knows is
 an error. So the config above is refused until the later phases add the rest. All of
 the options work.
 
@@ -244,6 +245,9 @@ On the server a feature is a plain map, and a grid is a vector of them:
    :heading       heading            ; grid ID, column, label -> Hiccup for the label
    :header-cell   header-cell        ; grid ID, column -> Hiccup for a row below the labels
    :controls      controls           ; grid ID, config -> Hiccup for the footer
+   :toolbar       toolbar            ; the same, for above the headings
+   :group-heading group-heading      ; grid ID, address, label -> Hiccup for a group's label
+   :group-rows    group-rows         ; grid ID, address -> Hiccup for below a group
    :notice-controls notice-controls}) ; the same, for where a grid says it has no rows
 
 (make-grid config {:datasource ds
@@ -350,8 +354,8 @@ this too.
 
 ### Files
 
-`export.clj` and `routes.clj` are still to come. So are the features `grouping`,
-`open-groups`, `columns`, `selection` and `export`.
+`export.clj` and `routes.clj` are still to come. So are the features `columns`,
+`selection` and `export`.
 
 | File | Contents |
 | --- | --- |
@@ -409,8 +413,8 @@ against the feature's schema, like anything else from a browser.
 
 ### Events
 
-The events for groups, columns, selection and export are still to come, and so is
-`header-shown`.
+The events for pages of groups, focus, columns, selection and export are still to come,
+and so is `header-shown`.
 
 - Client to server: `retry-requested`, `sort-clicked`, `filter-changed`,
   `filter-added`, `filter-removed`, `filters-cleared`, `grouping-added`,
@@ -520,7 +524,8 @@ on reconnect.
 
 Each query has a `:request/id`, unique for its grid and `:purpose`. `rows` spawns a
 scenario for each query, which waits for an answer with the same three, and is
-retired by the next query. An older result matches nothing and is dropped. The
+retired by the next query. An older result matches nothing and is dropped. A group's
+query also has the group's address, and ends with the group. The
 older statement is also cancelled, so quick typing in a filter does not pile up
 work on the database. When the browser disconnects, its queries are cancelled.
 
@@ -726,6 +731,11 @@ What the user can do, with the phase in which it comes:
 - `group-opened` and `group-closed` are two events, and not one that toggles, so that a
   click means the same whatever happened meanwhile.
 
+- What is drawn in a group is model checked: only the answer to its last query, and only
+  while it and those around it are open. The first version of that check passed even with
+  the rules broken, because it looked for a text that was always there. Breaking the
+  rules on purpose showed it.
+
 ### Large groups
 
 With millions of rows in a group, the browser and server do no extra work, but the
@@ -858,14 +868,14 @@ cells. It proves that nothing depends on the telemetry table.
 
 ## Tests
 
-Tests for groups and for old page numbers come with those features.
-
 - **SQL:** each view state gives the expected rows on DuckDB. The same tests run
   on PostgreSQL when `PG_TEST_URL` is set, as it is in CI.
 - **Features alone:** each feature runs in a program with no other, driven by
   events. A feature that cannot be tested this way is too coupled. So far
   `conditions` is tested only in a whole grid.
 - **Any combination:** the grid works with each feature left out in turn.
+- **Groups:** for columns of every type, and up to three levels, each row is in its
+  group, as worked out without a database.
 - **Generated views:** for random valid view states, walking through the pages
   returns every matching row exactly once, in the order worked out without a
   database. The views are given as links, so this also tests those.
@@ -881,6 +891,7 @@ Tests for groups and for old page numbers come with those features.
   - a click that changes several parts causes one query
   - the first query is for the whole of a restored view
   - the browser is told only of whole views
+  - what is drawn in a group is the answer to its last query, and the group is open
 
   Still to come, with the browser and server bthreads together and a network that can
   delay and fail:
@@ -911,7 +922,7 @@ Each ends with something that runs, with all suites passing.
 - [x] **3b. Several filters on a column.** The operators that leave rows out, "is empty",
       and several conditions joined by "and" or "or". The random views of the tests
       have them too, on both databases.
-- [ ] **4a. Groups.** The group bar with a menu, counts, aggregates, and opening and
+- [x] **4a. Groups.** The group bar with a menu, counts, aggregates, and opening and
       closing groups inside each other. An open group shows its first page.
 - [ ] **4b. Large groups.** A pager for each open group, the limit on open groups,
       groups that stay open when the rows are sorted, and focus.

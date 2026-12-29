@@ -10,8 +10,7 @@
   [{:keys [type class]}]
   [(when (contains? #{:integer :decimal} type) "is-number") class])
 
-(defn make-rows->html
-  "Return a function that takes rows, and returns the HTML of the grid's body."
+(defn- make-row->hiccup
   [grid-id {:keys [config cells]}]
   (let [columns (vec (for [{:keys [id] :as column} (:columns config)]
                        {:attributes {:class (into ["data-grid__cell"]
@@ -19,12 +18,78 @@
                                      :role "gridcell"}
                         :row->content (cells/make-row->content grid-id column
                                                                (get cells id))}))]
-    (fn [rows]
+    (fn [row]
+      [:div {:class "data-grid__row" :role "row"}
+       (for [{:keys [attributes row->content]} columns]
+         [:div attributes (row->content row)])])))
+
+(defn- make-group->hiccup
+  "Draw a group: its label and count, and then the aggregates in their own columns. The
+  label has all the room up to them. An aggregate of the first column is beside it."
+  [grid-id {:keys [config features]}]
+  (let [columns (:columns config)
+        [before after] (split-with (comp nil? :aggregates) (rest columns))
+        labels (into {}
+                     (for [{:keys [id label group?] :as column} columns
+                           :when group?]
+                       [id {:column-label label
+                            :value->label (cells/make-value->group-label column)}]))
+        aggregate->text (into {}
+                              (for [{:keys [id aggregates] :as column} columns
+                                    aggregate aggregates]
+                                [[id aggregate]
+                                 (cells/make-aggregate->text column aggregate)]))
+        aggregates (fn [{:keys [id aggregates]} group]
+                     (for [aggregate (distinct aggregates)
+                           :let [value (get group [id aggregate])]
+                           :when (some? value)]
+                       [:span {:class "data-grid__aggregate"}
+                        [:span {:class "data-grid__aggregate-name"} (name aggregate)]
+                        " " ((aggregate->text [id aggregate]) value)]))]
+    (fn [address column-id {:keys [value] row-count :count :as group}]
+      (let [{:keys [column-label value->label]} (labels column-id)
+            label (list
+                   [:span {:class "data-grid__group-column"} column-label]
+                   " "
+                   [:span {:class ["data-grid__group-value"
+                                   (when (contains? #{nil ""} value) "is-none")]}
+                    (value->label value)]
+                   " "
+                   [:span {:class "data-grid__group-count"}
+                    (view/grouped-digits row-count)
+                    [:span {:class "data-grid__group-unit"}
+                     (if (= 1 row-count) " row" " rows")]])]
+        (list
+         [:div {:class "data-grid__row data-grid__group-row"
+                :role "row"
+                :aria-level (dec (count address))}
+          [:div {:class "data-grid__group-label"
+                 :role "gridcell"
+                 :aria-colspan (inc (count before))
+                 :style (str "grid-column: span " (inc (count before)))}
+           (reduce (fn [label group-heading] (group-heading grid-id address label))
+                   label
+                   (keep :group-heading features))
+           (aggregates (first columns) group)]
+          (for [column after]
+            [:div {:class (into ["data-grid__cell"] (column-classes column))
+                   :role "gridcell"}
+             (aggregates column group)])]
+         (for [group-rows (keep :group-rows features)]
+           (group-rows grid-id address)))))))
+
+(defn make-rows->html
+  "Return a function that draws rows, or groups. It takes what `core/make-bthreads` says,
+  and returns HTML."
+  [grid-id grid]
+  (let [row->hiccup (make-row->hiccup grid-id grid)
+        group->hiccup (make-group->hiccup grid-id grid)]
+    (fn [{:keys [address rows group-by]}]
       (chassis/html
-       (for [row rows]
-         [:div {:class "data-grid__row" :role "row"}
-          (for [{:keys [attributes row->content]} columns]
-            [:div attributes (row->content row)])])))))
+       (if group-by
+         (map-indexed (fn [i group] (group->hiccup (conj address i) group-by group))
+                      rows)
+         (map row->hiccup rows))))))
 
 (defn- headings
   "The row of labels. Features may each put something around a label."
@@ -78,12 +143,15 @@
   [grid-id {:keys [config features] :as grid}]
   (let [{:keys [label class columns page-size]} config]
     [:section {:class ["data-grid" class] :data-grid-id (name grid-id)}
+     (when-let [toolbars (seq (keep #(% grid-id config) (keep :toolbar features)))]
+       [:div {:class "data-grid__toolbar"} toolbars])
      [:div {:class "data-grid__frame" :data-state "loading"}
       [:div {:class "data-grid__table"
              :aria-busy "true"
              :aria-colcount (count columns)
              :aria-label label
-             :role "grid"
+             ;; One with rows inside each other.
+             :role (if (some :group? columns) "treegrid" "grid")
              :style (str "--dg-columns: " (str/join " " (map width columns))
                          "; --dg-rows: " page-size)}
        [:div {:class "data-grid__header" :role "rowgroup"}
