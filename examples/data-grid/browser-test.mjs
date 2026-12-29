@@ -63,7 +63,7 @@ function recordSockets() {
   };
 }
 
-async function withPage(run, fragment = "") {
+async function withPage(run, address = "") {
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage();
@@ -71,7 +71,7 @@ async function withPage(run, fragment = "") {
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.evaluateOnNewDocument(recordSockets);
-    await page.goto(baseUrl + "/" + fragment, { waitUntil: "domcontentloaded" });
+    await page.goto(baseUrl + "/" + address, { waitUntil: "domcontentloaded" });
     await run(page);
     assert.deepEqual(pageErrors, []);
   } finally {
@@ -1094,6 +1094,77 @@ test("a drawn cell has an event of the page", () =>
     await critical.until((rows) => regions(rows).length > 1);
     assert.equal(await page.$eval(".chip", (e) => e.hidden), true);
   }));
+
+test("an order that is selected shows its lines", () =>
+  withPage(async (page) => {
+    const orders = rowReader(page, "orders");
+    const lines = rowReader(page, "order-lines");
+    const linesGrid = '[data-grid-id="order-lines"] ';
+    const chip = () => page.$eval(".chip", (e) => (e.hidden ? null : e.textContent));
+    const saysWhatToDo = () =>
+      page.waitForFunction(
+        (grid) =>
+          document.querySelector(`${grid}[data-state="empty"] .data-grid__status`)?.textContent ===
+          "Select an order to see its lines",
+        {},
+        linesGrid,
+      );
+    const amount = (text) => Math.round(Number(text.replace(/[$,]/g, "")) * 100);
+    const ofOrders = (wanted) => (rows) =>
+      rows.length > 0 &&
+      [...new Set(rows.map((row) => row[0]))].sort().join() ===
+        wanted.map((row) => row[0]).sort().join();
+    const check = (n) => page.click(`${rows("orders")}:nth-child(${n}) .data-grid__select-row`);
+
+    await orders.until((rows) => rows.length === 10);
+    await saysWhatToDo();
+    assert.equal(await chip(), null);
+    const [first, , third] = await orders.read();
+
+    await check(1);
+    await lines.until(ofOrders([first]));
+    assert.equal(await chip(), `Order ${first[0]}`);
+    // An order has at most eight lines, so they are all on the page.
+    assert.equal(
+      (await lines.read()).reduce((sum, row) => sum + amount(row[6]), 0),
+      amount(first[5]),
+    );
+    await check(3);
+    await lines.until(ofOrders([first, third]));
+    assert.equal(await chip(), "2 orders");
+
+    // A filter that leaves nothing is another matter.
+    await page.type(`${linesGrid}.data-grid__filter-from`, "nothing");
+    await page.waitForFunction(
+      (grid) => document.querySelector(`${grid}.data-grid__status`).textContent === "No rows",
+      {},
+      linesGrid,
+    );
+    await page.click(`${linesGrid}.data-grid__notice .data-grid__clear-filters`);
+    await lines.until(ofOrders([first, third]));
+
+    // The chip clears the other grid's selection.
+    await page.click(".chip");
+    await saysWhatToDo();
+    assert.equal(await chip(), null);
+    assert.equal(await page.$('[data-grid-id="orders"] [aria-selected="true"]'), null);
+
+    // A new connection has no selection, so there are no lines either.
+    await check(1);
+    await lines.until(ofOrders([first]));
+    await page.evaluate(() => window.appSockets[0].close());
+    await saysWhatToDo();
+    assert.equal(await chip(), null);
+  }, "orders"));
+
+test("a link works on a page with a path", () =>
+  withPage(async (page) => {
+    const orders = rowReader(page, "orders");
+    await orders.until((rows) => rows.length > 0 && rows.every((row) => row[2] === "Japan"));
+    assert.equal(await page.evaluate(() => location.pathname), "/orders");
+    await page.click('.pages a[href="/"]');
+    await page.waitForSelector(rows("telemetry"));
+  }, "orders#orders.filter.country.in=Japan"));
 
 test("a theme can be on the page or on one grid", () =>
   withPage(async (page) => {

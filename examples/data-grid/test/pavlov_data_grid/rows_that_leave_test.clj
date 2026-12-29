@@ -212,26 +212,37 @@
   "The link of PLAN.md: a grid shows only what is selected in another."
   []
   (b/step
-   (fn [_state event]
+   (fn [_state {:keys [type row-keys]}]
      [nil (cond-> {:wait-where {:data-grid/selection-changed {:grid/id :all}}}
-            (= :data-grid/selection-changed (:type event))
+            (not= :data-grid/condition-set type)
             (assoc :request
                    #{{:type :data-grid/condition-set
                       :grid/id :detail
                       :id :selected
-                      :value (if-let [{:keys [id]} (first (:row-keys event))]
-                               [:= :id id]
+                      :value (if (seq row-keys)
+                               [:in :id (mapv :id row-keys)]
                                :none)}}))])))
+
+(defn- say-what-to-do []
+  (b/scenario
+   [{:request #{{:type :data-grid/empty-text-set :grid/id :detail :text "Select a row"}}}
+    {:wait-where {:data-grid/selection-changed {:grid/id :all}}}
+    {:request #{{:type :data-grid/empty-text-set :grid/id :detail :text nil}}}]))
 
 (deftest a-grid-can-follow-the-selection-of-another
   (databases/with-each
     (fn [datasource]
       (browser/with-page {:all (make-grid datasource {}) :detail (make-grid datasource {})}
-        {:bthreads (fn [_request] {:show-selected (show-selected)})}
+        {:bthreads (fn [_request] {:show-selected (show-selected)
+                                   :say-what-to-do (say-what-to-do)})}
         (fn [browser]
           (browser/wait-until-loaded browser :all :detail)
+          (is (= [] (browser/ids browser :detail)))
+          (is (= "Select a row" (browser/status browser :detail)))
           (toggle! browser 6)
           (is (browser/wait-for #(= [7] (browser/ids browser :detail))))
+          (toggle! browser 2)
+          (is (browser/wait-for #(= [3 7] (sort (browser/ids browser :detail)))))
           (send! browser :data-grid/selection-cleared)
           (is (browser/wait-for #(= "No rows" (browser/status browser :detail)))))))))
 

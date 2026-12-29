@@ -1,12 +1,30 @@
 (ns pavlov-data-grid-demo.app
   (:require [clojure.string :as str]
             [pavlov-data-grid-demo.origin :as origin]
-            [pavlov-data-grid-demo.page :as page]
+            [pavlov-data-grid-demo.orders :as orders]
+            [pavlov-data-grid-demo.telemetry :as telemetry]
             [pavlov-data-grid.grid :as grid]
             [reitit.ring :as ring]
             [ring.adapter.jetty9 :as jetty]))
 
 (def default-port 5081)
+
+(defn- page-routes
+  "The page at `path`, its WebSocket and its downloads. They look the page up for each
+  request, so that nothing is made before it is asked for."
+  [{:keys [path prefix render !page allowed-origins]}]
+  [[path
+    {:get (fn [_request]
+            {:status 200
+             :headers {"content-type" "text/html; charset=utf-8"}
+             :body (render)})}]
+   [(str prefix "/ws/")
+    {:middleware [[origin/wrap-allowed-origin allowed-origins]]
+     :get (fn [request]
+            ((grid/websocket-handler @!page) request))}]
+   [(str prefix "/export/:token")
+    {:get (fn [request]
+            ((grid/export-handler @!page) request))}]])
 
 (defn make-handler
   "`:allowed-origins` are the other websites whose pages may open a WebSocket.
@@ -14,18 +32,10 @@
   [{:keys [allowed-origins]}]
   (ring/ring-handler
    (ring/router
-    [["/"
-      {:get (fn [_request]
-              {:status 200
-               :headers {"content-type" "text/html; charset=utf-8"}
-               :body (page/render-page)})}]
-     ["/ws/"
-      {:middleware [[origin/wrap-allowed-origin allowed-origins]]
-       :get (fn [request]
-              ((grid/websocket-handler @page/page) request))}]
-     ["/export/:token"
-      {:get (fn [request]
-              ((grid/export-handler @page/page) request))}]])
+    [(page-routes {:path "/" :prefix "" :allowed-origins allowed-origins
+                   :render telemetry/render-page :!page telemetry/page})
+     (page-routes {:path "/orders" :prefix "/orders" :allowed-origins allowed-origins
+                   :render orders/render-page :!page orders/page})])
    (ring/routes
     ;; Not "public", because the other example has one, and the development
     ;; server runs both from one classpath.

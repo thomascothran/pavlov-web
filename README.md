@@ -30,7 +30,7 @@ browser code up to date as files change. It starts:
 | Service | Address |
 | --- | --- |
 | Example app | <http://localhost:5080/browser-only>, `/game-of-life` and `/sign-up` |
-| Data grid | <http://localhost:5081> |
+| Data grid | <http://localhost:5081> and <http://localhost:5081/orders> |
 | nREPL (with shadow-cljs and piggieback) | 9908 |
 | shadow-cljs UI | <http://localhost:9640> |
 

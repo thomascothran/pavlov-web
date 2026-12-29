@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phases 0 to 6 are done, and phase 7 is next. See [Phases](#phases).
+Status: phases 0 to 6 and 7a are done, and phase 7b is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `columns`,
@@ -188,23 +188,31 @@ One program, rather than one for each grid, makes links between grids ordinary
 bthreads. Neither grid knows of the other:
 
 ```clojure
-(defn show-lines-of-selected-order []
+(defn show-lines-of-selected-orders []
   (b/step
-   (fn [_state event]
+   (fn [_state {:keys [type row-keys]}]
      [nil (cond-> {:wait-where {:data-grid/selection-changed {:grid/id :orders}}}
-            (= :data-grid/selection-changed (:type event))
+            ;; Our own request, which is done.
+            (not= :data-grid/condition-set type)
             (assoc :request
                    #{{:type :data-grid/condition-set
                       :grid/id :order-lines
                       :id :order
-                      :value (if-let [{:keys [id]} (first (:row-keys event))]
-                               [:= :order_id id]
+                      :value (if (seq row-keys)
+                               [:in :order_id (mapv :id row-keys)]
                                :none)}}))])))
 ```
+
+It also requests `:none` before anything is selected. Otherwise the grid would begin with
+the lines of all orders.
 
 The `conditions` feature owns these. The value `:none` shows an empty grid, for when
 nothing is selected. Its query has a false condition, which costs the database next
 to nothing. Clients may not send `condition-set`.
+
+An empty grid says "No rows", which does not tell the user what to do here. The host's
+bthreads can request `empty-text-set` with another `:text`, such as "Select an order to see
+its lines", and with nil to go back.
 
 ### Modules
 
@@ -1040,9 +1048,19 @@ That sends an event of the demo, and a bthread of the demo then limits the secon
 to the region with `condition-set`. The switch between the two themes is another such
 event. The choice of theme is not kept when the page is loaded again.
 
-`/orders` is for phase 7. It has two linked grids in the Paper theme: selecting an order
-shows its lines. One reads a query with a join, and has status badges as custom
-cells. It proves that nothing depends on the telemetry table.
+`/orders` has two linked grids in the Paper theme: selecting orders shows their lines. The
+100,000 orders come from a query with a join, and have a badge for the status. The lines
+come from a view of the database, and their key has two columns. Prices are decimals. It
+shows that nothing depends on the telemetry table: it needed one addition to the grid,
+`empty-text-set`.
+
+The link is three bthreads of the demo, in `orders.clj`: one sets the condition, one the
+text of the empty grid, and one says beside the heading whose lines they are. That is also
+a button to clear the selection, with an event that the grid has anyway.
+
+Each page has its own WebSocket and downloads, at its own addresses. Both use the same
+bundle, which finds the address of the WebSocket in the page. What the pages share is in
+`layout.clj`.
 
 ## Tests
 
@@ -1117,9 +1135,11 @@ Each ends with something that runs, with all suites passing.
       `inert` until it is connected again. The focus is then where it was.
 - [x] **6. Selection, copying and export.** A checkbox for each row, and the keys. Copying
       the selected rows or a cell. CSV of all rows or of the selected ones. A test links two
-      grids by their selection, and the demo of phase 7 will show that.
-- [ ] **7. Reuse.** Second demo, model checks in full, and a README on using the
-      grid in another project.
+      grids by their selection.
+- [x] **7a. Orders demo.** Two grids linked by their selection, on a page of their own.
+- [ ] **7b. Model checks in full.** The browser's and the server's bthreads together, over a
+      network that can delay and fail.
+- [ ] **7c. README** on using the grid in another project.
 
 The model for late results, for several parts changing at once, and for a grid that
 never stops loading was written in phase 1, and the one for restoring a view in

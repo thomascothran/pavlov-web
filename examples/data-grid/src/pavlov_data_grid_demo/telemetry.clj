@@ -1,6 +1,7 @@
-(ns pavlov-data-grid-demo.page
-  (:require [dev.onionpancakes.chassis.core :as chassis]
-            [pavlov-data-grid-demo.data :as data]
+(ns pavlov-data-grid-demo.telemetry
+  "A large table, and a second grid that shows a part of it."
+  (:require [pavlov-data-grid-demo.data :as data]
+            [pavlov-data-grid-demo.layout :as layout]
             [pavlov-data-grid.grid :as grid]
             [pavlov-data-grid.view :as view]
             [tech.thomascothran.pavlov.bthread :as b]))
@@ -77,28 +78,14 @@
 
 ;; Behavior of the page itself
 
-(defn- set-property
-  [selector property value]
-  {:selector selector :kind :set :member property :value value})
-
 (def ^:private client-events
-  {:demo/theme-picked [[:theme [:enum "cyber" "paper"]]]
-   :demo/region-picked [[:region (into [:enum] regions)]]
+  {:demo/region-picked [[:region (into [:enum] regions)]]
    :demo/region-cleared []})
-
-(defn- make-theme-bthread []
-  (b/scenario
-   [{:wait-on #{:demo/theme-picked}}
-    (fn [{{:keys [theme]} :event}]
-      {:bid {:request #{(view/send-ops
-                         [{:selector "html" :kind :call :member "setAttribute"
-                           :args ["data-theme" theme]}])}}
-       :next-step :first})]))
 
 (defn- region-ops
   [region]
-  (cond-> [(set-property ".chip" "textContent" region)
-           (set-property ".chip" "hidden" (nil? region))]
+  (cond-> [(layout/set-property ".chip" "textContent" region)
+           (layout/set-property ".chip" "hidden" (nil? region))]
     region (conj {:selector "#critical-nodes" :kind :call :member "scrollIntoView"
                   :args [{"behavior" "smooth"}]})))
 
@@ -126,61 +113,41 @@
        :next-step :first})]))
 
 (def page
-  "The demo's page. The first use creates the data."
+  "The page. The first use creates the data."
   (delay
     (let [options {:datasource @data/datasource :cells cells}]
       (grid/make-page
        {:grids {:telemetry (grid/make-grid telemetry options)
                 :critical-nodes (grid/make-grid critical-nodes
                                                 (update options :cells dissoc :status))}
-        :client-events client-events
+        :client-events (merge layout/client-events client-events)
+        :export-path "/export/"
         :bthreads (fn [_request]
-                    {:demo/theme (make-theme-bthread)
+                    {:demo/theme (layout/make-theme-bthread)
                      :demo/no-region (make-no-region-bthread)
                      :demo/region (make-region-bthread)})}))))
 
 ;; Markup
 
-(defn- theme-button
-  [theme label]
-  [:button (merge {:type "button" :value theme}
-                  (grid/send-on :click {:type :demo/theme-picked :theme theme}))
-   label])
-
-(defn- document
-  []
-  [:html {:lang "en"}
-   [:head
-    [:meta {:charset "utf-8"}]
-    [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
-    [:title "Pavlov data grid"]
-    [:link {:rel "stylesheet" :href "/css/data-grid.css"}]
-    [:link {:rel "stylesheet" :href "/css/demo.css"}]]
-   [:body
-    [:div {:class "page"}
-     [:header {:class "masthead"}
-      [:div
-       [:h1 "Network telemetry"]
-       [:p "A million made-up rows in DuckDB. Click a heading to sort, and Shift-click"
-        " to sort by several. Group by region and status, and open a group to see what"
-        " is in it, or focus on it. Drag a heading to move its column, or its edge to resize"
-        " it. Click a region to see its critical nodes. The arrow keys move from cell to cell,"
-        " Enter uses one, and Page Down shows more. Check rows, or press the space bar, and copy"
-        " them into a spreadsheet, or export them all. The address keeps the view, so you"
-        " can share it."]]
-      [:div {:class "themes" :role "group" :aria-label "Theme"}
-       (theme-button "cyber" "Cyber")
-       (theme-button "paper" "Paper")]]
-     [:div {:class "section-heading"}
-      [:h2 "All nodes"]]
-     (grid/shell @page :telemetry)
-     [:div {:class "section-heading" :id "critical-nodes"}
-      [:h2 "Critical nodes"]
-      [:button (merge {:class "chip" :type "button" :hidden true}
-                      (grid/send-on :click {:type :demo/region-cleared}))]]
-     (grid/shell @page :critical-nodes)]
-    [:script {:src "/js/main.js" :type "module"}]]])
-
 (defn render-page
   []
-  (str "<!DOCTYPE html>\n" (chassis/html (document))))
+  (layout/render
+   {:heading "Network telemetry"
+    :path "/"
+    :ws-path "/ws/"
+    :theme "cyber"
+    :intro (str "A million made-up rows in DuckDB. Click a heading to sort, and Shift-click"
+                " to sort by several. Group by region and status, and open a group to see what"
+                " is in it, or focus on it. Drag a heading to move its column, or its edge to"
+                " resize it. Click a region to see its critical nodes. The arrow keys move from"
+                " cell to cell, Enter uses one, and Page Down shows more. Check rows, or press"
+                " the space bar, and copy them into a spreadsheet, or export them all. The"
+                " address keeps the view, so you can share it.")}
+   [:div {:class "section-heading"}
+    [:h2 "All nodes"]]
+   (grid/shell @page :telemetry)
+   [:div {:class "section-heading" :id "critical-nodes"}
+    [:h2 "Critical nodes"]
+    [:button (merge {:class "chip" :type "button" :hidden true}
+                    (grid/send-on :click {:type :demo/region-cleared}))]]
+   (grid/shell @page :critical-nodes)))

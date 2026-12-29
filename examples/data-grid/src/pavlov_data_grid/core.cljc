@@ -104,33 +104,48 @@
 
 (defn- status
   "What to tell the user after `event`. The state is for CSS."
-  [{:keys [type rows reason]}]
+  [{:keys [type rows reason]} empty-text]
   (case type
     :data-grid/query-requested {:state "loading" :text "Loading"}
     :data-grid/page-shown (if (empty? rows)
-                            {:state "empty" :text "No rows"}
+                            {:state "empty" :text empty-text}
                             {:state "shown" :text ""})
     :data-grid/page-failed {:state "failed" :text (failure-text reason)}))
 
 (defn- make-notices-bthread
-  "Say whether the grid is loading, is empty, or has failed."
+  "Say whether the grid is loading, is empty, or has failed.
+
+  The host app may know better than \"No rows\" why the grid is empty. A bthread of its own
+  then requests this event, with nil to go back, and the grid says so from its next answer:
+
+  ```clojure
+  {:type :data-grid/empty-text-set :grid/id :order-lines :text \"Select an order\"}
+  ```
+
+  Browsers cannot send it."
   [grid-id]
-  (b/scenario
-   [{:wait-where {:data-grid/query-requested {:grid/id grid-id :purpose :rows}
-                  :data-grid/page-shown {:grid/id grid-id}
-                  :data-grid/page-failed {:grid/id grid-id}}}
-    (fn [{:keys [event]}]
-      (let [{:keys [state text]} (status event)]
-        {:bid {:request #{(view/send-ops
-                           [(view/set-property grid-id "data-grid__status"
-                                               "textContent" text)
-                            (view/set-property grid-id "data-grid__retry"
-                                               "hidden" (not= "failed" state))
-                            (view/set-attribute grid-id "data-grid__frame"
-                                                "data-state" state)
-                            (view/set-attribute grid-id "data-grid__table"
-                                                "aria-busy" (= "loading" state))])}}
-         :next-step :first}))]))
+  (let [waiting {:wait-where {:data-grid/query-requested {:grid/id grid-id :purpose :rows}
+                              :data-grid/page-shown {:grid/id grid-id}
+                              :data-grid/page-failed {:grid/id grid-id}
+                              :data-grid/empty-text-set {:grid/id grid-id}}}]
+    (b/scenario
+     [waiting
+      (fn [{:keys [event] empty-text :state}]
+        (if (= :data-grid/empty-text-set (:type event))
+          {:bid waiting
+           :state (:text event)
+           :next-step :current}
+          (let [{:keys [state text]} (status event (or empty-text "No rows"))]
+            {:bid {:request #{(view/send-ops
+                               [(view/set-property grid-id "data-grid__status"
+                                                   "textContent" text)
+                                (view/set-property grid-id "data-grid__retry"
+                                                   "hidden" (not= "failed" state))
+                                (view/set-attribute grid-id "data-grid__frame"
+                                                    "data-state" state)
+                                (view/set-attribute grid-id "data-grid__table"
+                                                    "aria-busy" (= "loading" state))])}}
+             :next-step :first})))])))
 
 (defn make-bthreads
   "Return `{name bthread}` for one grid. `rows->html` draws the rows. It takes a map
