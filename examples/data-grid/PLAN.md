@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phases 0 to 3 are done, and phase 4 is next. See [Phases](#phases).
+Status: phases 0 to 3 are done, and phase 3b is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting` and `paging`, and the
@@ -48,6 +48,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 | Custom cells | A render function for a column, returning Hiccup |
 | Where filters go | A row of controls under the headings, always in view |
 | Empty values in a sort | Last, in either direction |
+| Several filters on a column | Yes, joined by "and" or "or". Before grouping |
 
 ## Config
 
@@ -597,6 +598,52 @@ dialect map, `default-dialect` in `sql.clj`, and a project can pass its own. **W
 will claim support only for DuckDB and PostgreSQL**, which the tests run. MySQL and
 SQLite should need a dialect entry. SQL Server and Oracle also need different paging.
 
+## Several filters on a column
+
+This is for phase 3b. So far a column has one filter, with one operator. It cannot
+ask for "below 10 or above 100", or leave anything out.
+
+**New operators.** Like the others, a column has them only if its `:filter` names them.
+
+| Operator | Meaning | Types |
+| --- | --- | --- |
+| `:not=` | Is not | Those that have `:=` |
+| `:not-contains` | Does not contain | Those that have `:contains` |
+| `:not-in` | Is none of the chosen | Columns with `:options` |
+| `:empty`, `:not-empty` | Has no value, or has one | All |
+
+- **Rows without a value stay in the first three.** SQL's own `<>` would drop them, and
+  a user who hides "east" does not expect to lose rows without a region.
+- `:empty` means null. An empty text counts as a value, as it does in a sort.
+- `:empty` and `:not-empty` need no text, so the text box is hidden, and they apply at
+  once. So far a filter without a text counts as not entered.
+
+**Several conditions.** `:max-conditions 2` on a column allows that many. It is 1 by
+default, so a config of today does not change.
+
+```clojure
+{:id :latency :filter #{:between :> :<} :max-conditions 2}
+```
+
+- A small "+" by the filter opens another row of controls below it, and each added row
+  can be removed. With two or more, a switch says whether a row must match "all" or
+  "any" of them. Columns are still joined by "and".
+- It is one switch for the column. "a and b or c" would need brackets.
+- A condition with nothing entered is left out, and one with a mistake keeps its last
+  right value, as now.
+- The page has all allowed rows of controls from the start, and hides those not in use.
+  Showing one then replaces no input that a user is typing in.
+- **SQL:** the "or" of a column is in brackets, so it cannot weaken the filters of other
+  columns, the host's conditions or `:scope`. A test checks this.
+- **Links:** the first condition keeps the form it has, so old links still work. Later
+  ones have a number, because a view is sorted by name and would lose their order:
+
+  ```text
+  filter.latency.lt=10&filter.latency.2.gt=100&filter.latency.match=any
+  ```
+
+- All of it stays within `filtering`. No other feature has to change.
+
 ## Grouping
 
 - Choose up to `:max-depth` columns, by dragging a header to the group bar
@@ -799,6 +846,9 @@ Each ends with something that runs, with all suites passing.
 - [x] **3. Look.** Cyber and Paper themes, in a layer of their own. Empty and error
       states. A class for the grid. A fallback for the list filter. Custom cells, with
       `:needs` and the host's own events, and `:format` for plain ones.
+- [ ] **3b. Several filters on a column.** The operators that leave rows out, "is empty",
+      and several conditions joined by "and" or "or". The random views of the tests
+      have them too, on both databases.
 - [ ] **4. Grouping.** Group bar, aggregates, open groups with pagers, focus.
 - [ ] **5. Browser bthreads.** Column resize, reorder and hide. Active cell.
       Offline and reconnecting.
