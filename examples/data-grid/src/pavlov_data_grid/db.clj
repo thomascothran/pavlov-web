@@ -3,6 +3,7 @@
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as result-set]
+            [pavlov-data-grid.log :as log]
             [pavlov-data-grid.sql :as sql]
             [tech.thomascothran.pavlov.bprogram :as bp])
   (:import (java.sql PreparedStatement ResultSet Statement Types)
@@ -19,13 +20,6 @@
          (doto (Thread. ^Runnable runnable "data-grid-query")
            (.setDaemon true)))))))
 
-(defn- log-failure
-  "The message can hold values from the database, so it stays on the server."
-  [doing grid-id error]
-  (binding [*out* *err*]
-    (println (str "[data-grid] " doing " failed grid=" grid-id
-                  " error=" (ex-message error)))))
-
 (defn- in-background
   "Run `f` on a thread for queries."
   [doing grid-id f]
@@ -34,7 +28,7 @@
               (try
                 (f)
                 (catch Throwable error
-                  (log-failure doing grid-id error))))))
+                  (log/failure doing grid-id error))))))
 
 ;; A running query is an atom with a map. It has `:statement` and `:started-at`
 ;; while the statement runs, and `:cancelled?` once nobody waits for the answer.
@@ -77,12 +71,12 @@
               (swap! !running dissoc :statement))))))))
 
 (defn- fetch-page
-  [!running {:keys [config] :as grid} scope parts]
+  [!running grid scope parts]
   (let [{:keys [query limit]} (sql/page-query grid scope parts)
         rows (rest (execute! !running grid query))
-        column-ids (mapv :id (:columns config))]
+        row-keys (mapv first (sql/selected grid))]
     {:type :data-grid/rows-loaded
-     :rows (mapv #(zipmap column-ids %) (take limit rows))
+     :rows (mapv #(zipmap row-keys %) (take limit rows))
      :more? (< limit (count rows))}))
 
 (defn- fetch-count
@@ -108,7 +102,7 @@
                    :count (fetch-count !running grid scope parts))
                  (catch Throwable error
                    (when-not (:cancelled? @!running)
-                     (log-failure "query" grid-id error)
+                     (log/failure "query" grid-id error)
                      (failure grid started-at))))]
     (when-not (:cancelled? @!running)
       result)))

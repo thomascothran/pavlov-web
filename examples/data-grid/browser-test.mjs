@@ -195,13 +195,80 @@ test("sorting and filtering change the rows and the address", () =>
         "&telemetry.sort=latency.desc&telemetry.sort=node.asc",
     );
 
-    await page.click(`${grid}.data-grid__clear-filters`);
+    await page.click(`${grid}.data-grid__footer .data-grid__clear-filters`);
     await nodes.until((rows) => rows.length === 50);
     assert.equal(await page.$eval(node, (input) => input.value), "");
     assert.equal(
       await page.$$eval(`${grid}input:checked`, (inputs) => inputs.length),
       0,
     );
+  }));
+
+test("a grid without rows says so, and can be cleared", () =>
+  withPage(async (page) => {
+    const grid = '[data-grid-id="telemetry"] ';
+    const visible = () =>
+      page.$eval(
+        `${grid}.data-grid__notice`,
+        (notice) => notice.getBoundingClientRect().height > 1,
+      );
+    await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
+    assert.equal(await visible(), false);
+    await page.type(`${grid}.data-grid__filter-from`, "nothing");
+    await page.waitForSelector(`${grid}[data-state="empty"]`);
+    assert.equal(await visible(), true);
+    await page.click(`${grid}.data-grid__notice .data-grid__clear-filters`);
+    await page.waitForSelector(rows("telemetry"));
+    assert.equal(await visible(), false);
+  }));
+
+test("a drawn cell has an event of the page", () =>
+  withPage(async (page) => {
+    const critical = rowReader(page, "critical-nodes");
+    const regions = (rows) => [...new Set(rows.map((row) => row[1]))];
+    await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
+    await critical.until((rows) => regions(rows).length > 1);
+
+    const button = `${rows("telemetry")} .region`;
+    const region = await page.$eval(button, (e) => e.textContent);
+    await page.click(button);
+    await critical.until((rows) => regions(rows).join() === region);
+    assert.equal(await page.$eval(".chip", (e) => e.textContent), region);
+    await page.click(".chip");
+    await critical.until((rows) => regions(rows).length > 1);
+    assert.equal(await page.$eval(".chip", (e) => e.hidden), true);
+
+    // A new connection has no region, so the page must not show one.
+    await page.click(button);
+    await critical.until((rows) => regions(rows).join() === region);
+    await page.evaluate(() => window.appSockets[0].close());
+    await critical.until((rows) => regions(rows).length > 1);
+    assert.equal(await page.$eval(".chip", (e) => e.hidden), true);
+  }));
+
+test("a theme can be on the page or on one grid", () =>
+  withPage(async (page) => {
+    const background = (id) =>
+      page.$eval(
+        `[data-grid-id="${id}"] .data-grid__footer`,
+        (footer) => getComputedStyle(footer).backgroundColor,
+      );
+    const cyber = "rgb(18, 22, 27)";
+    const paper = "rgb(247, 248, 250)";
+    await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
+    assert.equal(await background("telemetry"), cyber);
+    await page.click('.themes [value="paper"]');
+    await page.waitForSelector('html[data-theme="paper"]');
+    assert.equal(await background("telemetry"), paper);
+    await page.$eval('[data-grid-id="critical-nodes"]', (grid) => {
+      grid.dataset.theme = "cyber";
+    });
+    assert.equal(await background("critical-nodes"), cyber);
+    assert.equal(await background("telemetry"), paper);
+
+    // A page's own CSS wins, without !important.
+    await page.addStyleTag({ content: ".data-grid { --dg-bg-raised: rgb(1, 2, 3) }" });
+    assert.equal(await background("telemetry"), "rgb(1, 2, 3)");
   }));
 
 const link =

@@ -42,6 +42,11 @@
 (defn status [browser grid-id]
   (property browser grid-id "data-grid__status" "textContent"))
 
+(defn state
+  "The state of the rows, as CSS sees it."
+  [browser grid-id]
+  (property browser grid-id "data-grid__frame" "data-state"))
+
 (defn total [browser grid-id]
   (property browser grid-id "data-grid__total" "textContent"))
 
@@ -103,15 +108,17 @@
 (defn with-page
   "Open one WebSocket on a page of `grids`, and call `f` with its browser.
 
-  `options` has the Ring `:request`, the page's own `:bthreads`, and `:views`, a
-  map of grid ID to the view in the page's address."
+  `options` has the Ring `:request`, the page's own `:bthreads` and
+  `:client-events`, and `:views`, a map of grid ID to the view in the page's
+  address."
   ([grids f] (with-page grids {} f))
-  ([grids {:keys [request bthreads views]} f]
+  ([grids {:keys [request bthreads client-events views]} f]
    (let [!payloads (atom [])]
      (with-redefs [ring.websocket/send (fn [_websocket payload]
                                          (swap! !payloads conj payload))]
        (let [handler (grid/websocket-handler (grid/make-page {:grids grids
-                                                             :bthreads bthreads}))
+                                                             :bthreads bthreads
+                                                             :client-events client-events}))
              listener (:ring.websocket/listener (handler (or request {})))
              browser {:listener listener :!payloads !payloads}]
          ((:on-open listener) ::websocket)

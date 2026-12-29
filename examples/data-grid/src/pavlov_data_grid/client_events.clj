@@ -24,11 +24,8 @@
     message))
 
 (defn- event-parser
-  [grid-id event-type entries]
-  (let [schema (into [:map
-                      [:type [:= event-type]]
-                      [:grid/id [:= grid-id]]]
-                     entries)
+  [event-type entries]
+  (let [schema (into [:map [:type [:= event-type]]] entries)
         decode (m/decoder schema transformer)
         valid? (m/validator schema)]
     (fn [event]
@@ -40,19 +37,25 @@
   "Return a function that takes a client's message, and returns the event in it,
   or nil if it is not one that is allowed.
 
-  `allowed` is a map of grid ID to a map of event type to the Malli entries of
-  the event, apart from its type and grid."
-  [allowed]
-  (let [parsers (into {}
-                      (for [[grid-id events] allowed
+  - `grid-events` is a map of grid ID to a map of event type to the Malli entries
+    of the event, apart from its type and grid
+  - `page-events` is a map of event type to entries, for the events that are not
+    about one grid"
+  [grid-events page-events]
+  (let [parsers (into (into {}
+                            (for [[event-type entries] page-events]
+                              [event-type (event-parser event-type entries)]))
+                      (for [[grid-id events] grid-events
                             [event-type entries] events]
                         [[grid-id event-type]
-                         (event-parser grid-id event-type entries)]))]
+                         (event-parser event-type
+                                       (cons [:grid/id [:= grid-id]] entries))]))]
     (fn [message]
       (try
         (let [event (unwrap message)
-              parse (get parsers [(keyword (:grid/id event))
-                                  (keyword (:type event))])]
+              event-type (keyword (:type event))
+              parse (or (get parsers event-type)
+                        (get parsers [(keyword (:grid/id event)) event-type]))]
           (when parse
             (parse event)))
         ;; Text that is not EDN, or not a map.

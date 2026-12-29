@@ -1,34 +1,125 @@
-/* The data grid's structure and default look. Set the --dg- variables on
-   .data-grid to change it. Your own CSS wins, because these rules are in a
-   layer. The full themes come later: see PLAN.md. */
-@layer data-grid {
-  .data-grid {
+/* The data grid's themes and structure.
+
+   A theme is a set of the variables below, and nothing else. Name one on the
+   grid or on anything around it:
+
+     <html data-theme="paper">
+
+   To change a part of it, set some of the variables yourself. Your own CSS always
+   wins, because these rules are in layers. */
+@layer data-grid.theme, data-grid.structure;
+
+@layer data-grid.theme {
+  :root,
+  [data-theme="cyber"] {
+    --dg-color-scheme: dark;
     --dg-bg: #0b0d10;
-    --dg-bg-header: #11151a;
-    --dg-bg-control: #0b0d10;
-    --dg-bg-hover: rgb(143 245 255 / 0.06);
-    --dg-border: #232a32;
-    --dg-border-strong: #34404c;
-    --dg-text: #e8eef2;
+    --dg-bg-raised: #12161b;
+    --dg-bg-control: #080a0c;
+    --dg-bg-stripe: rgb(255 255 255 / 0.014);
+    --dg-line: #1d242b;
+    --dg-line-strong: #36424e;
+    --dg-text: #dfe7ec;
+    --dg-text-strong: #ffffff;
     --dg-text-dim: #93a1ad;
     --dg-accent: #8ff5ff;
-    --dg-accent-soft: rgb(143 245 255 / 0.12);
-    --dg-error: #ff7d9f;
-    --dg-glow: 0 0 10px rgb(143 245 255 / 0.45);
-    --dg-row-height: 34px;
+    --dg-accent-alt: #ff6b98;
+    --dg-ok: #8eff71;
+    --dg-warn: #ffc861;
+    --dg-bad: #ff6b98;
+    --dg-edge: linear-gradient(115deg, #8ff5ff, #2b5a63 22%, #2a323b 45%, #5e3245 78%, #ff6b98);
+    --dg-corner: 0.875rem;
+    --dg-radius: 0px;
+    --dg-radius-control: 0px;
+    --dg-shadow: 0 0 3rem rgb(143 245 255 / 0.07), 0 1.5rem 3rem rgb(0 0 0 / 0.5);
+    /* How strong the light around things is. */
+    --dg-glow: 55%;
+    --dg-row-enter: 220ms;
+    --dg-row-height: 2.125rem;
+    --dg-font: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    --dg-font-size: 0.8125rem;
+    --dg-heading-spacing: 0.09em;
+    --dg-heading-case: uppercase;
+  }
+
+  [data-theme="paper"] {
+    --dg-color-scheme: light;
+    --dg-bg: #ffffff;
+    --dg-bg-raised: #f7f8fa;
+    --dg-bg-control: #ffffff;
+    --dg-bg-stripe: transparent;
+    --dg-line: #e8ebef;
+    --dg-line-strong: #cbd2da;
+    --dg-text: #2b333d;
+    --dg-text-strong: #0f151c;
+    --dg-text-dim: #5b6672;
+    --dg-accent: #1f5fd0;
+    --dg-accent-alt: #b3336a;
+    --dg-ok: #1c7c42;
+    --dg-warn: #96600a;
+    --dg-bad: #c02a4c;
+    --dg-edge: linear-gradient(#d8dee5, #d8dee5);
+    --dg-corner: 0px;
+    --dg-radius: 0.625rem;
+    --dg-radius-control: 0.375rem;
+    --dg-shadow: 0 1px 2px rgb(16 24 40 / 0.05), 0 0.5rem 1.5rem rgb(16 24 40 / 0.06);
+    --dg-glow: 0%;
+    --dg-row-enter: 0ms;
+    --dg-row-height: 2.375rem;
+    --dg-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --dg-font-size: 0.875rem;
+    --dg-heading-spacing: 0;
+    --dg-heading-case: none;
+  }
+}
+
+@layer data-grid.structure {
+  .data-grid {
     --dg-control-height: 1.75rem;
     --dg-column-min-width: 9.5rem;
     --dg-timestamp-min-width: 17.5rem;
     --dg-max-height: 60vh;
-    --dg-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%2393a1ad' stroke-width='1.5'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E");
-    --dg-font: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    /* Made here, so that they follow a color that you set on the grid. */
+    --dg-accent-soft: color-mix(in srgb, var(--dg-accent) 12%, transparent);
+    --dg-light: color-mix(in srgb, var(--dg-accent) var(--dg-glow), transparent);
 
-    border: 1px solid var(--dg-border);
-    border-top: 2px solid var(--dg-accent);
-    background: var(--dg-bg);
+    position: relative;
+    border: 1px solid transparent;
+    border-radius: var(--dg-radius);
+    background:
+      linear-gradient(var(--dg-bg), var(--dg-bg)) padding-box,
+      var(--dg-edge) border-box;
+    box-shadow: var(--dg-shadow);
     color: var(--dg-text);
-    color-scheme: dark;
-    font: 0.8125rem / 1.2 var(--dg-font);
+    color-scheme: var(--dg-color-scheme);
+    font: var(--dg-font-size) / 1.2 var(--dg-font);
+  }
+
+  /* Brackets around two of the corners. */
+  .data-grid::before,
+  .data-grid::after {
+    position: absolute;
+    z-index: 4;
+    width: var(--dg-corner);
+    height: var(--dg-corner);
+    border: 0 solid var(--dg-accent);
+    content: "";
+    filter: drop-shadow(0 0 4px var(--dg-light));
+    pointer-events: none;
+  }
+
+  /* A theme without corners has no lines there either. */
+  .data-grid::before {
+    top: -3px;
+    left: -3px;
+    border-width: min(2px, var(--dg-corner)) 0 0 min(2px, var(--dg-corner));
+  }
+
+  .data-grid::after {
+    right: -3px;
+    bottom: -3px;
+    border-color: var(--dg-accent-alt);
+    border-width: 0 min(2px, var(--dg-corner)) min(2px, var(--dg-corner)) 0;
   }
 
   .data-grid *,
@@ -37,26 +128,52 @@
     box-sizing: border-box;
   }
 
+  .data-grid__frame {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--dg-radius) var(--dg-radius) 0 0;
+  }
+
   .data-grid__table {
     max-height: var(--dg-max-height);
     overflow: auto;
-    scrollbar-color: var(--dg-border-strong) transparent;
+    scrollbar-color: var(--dg-line-strong) transparent;
   }
 
   .data-grid__body {
     transition: opacity 120ms;
   }
 
-  .data-grid__table[aria-busy="true"] .data-grid__body {
-    opacity: 0.45;
+  /* The rows from before stay while others load, and after a failure. */
+  .data-grid__frame[data-state="loading"] .data-grid__body {
+    opacity: 0.4;
+  }
+
+  .data-grid__frame[data-state="failed"] .data-grid__body {
+    opacity: 0.18;
+  }
+
+  /* Before the first rows are there, lines take their place, as many as there are
+     rows on a page. The page below then does not move when the rows arrive. */
+  .data-grid__frame[data-state="loading"] .data-grid__body:empty {
+    height: calc(var(--dg-rows) * var(--dg-row-height));
+    background: repeating-linear-gradient(
+      transparent 0 calc(var(--dg-row-height) - 1px),
+      var(--dg-line) calc(var(--dg-row-height) - 1px) var(--dg-row-height)
+    );
+    opacity: 1;
+  }
+
+  .data-grid__frame:is([data-state="empty"], [data-state="failed"]) .data-grid__body {
+    min-height: 15rem;
   }
 
   .data-grid__header {
     position: sticky;
     z-index: 1;
     top: 0;
-    border-bottom: 1px solid var(--dg-border-strong);
-    background: var(--dg-bg-header);
+    border-bottom: 1px solid var(--dg-line-strong);
+    background: var(--dg-bg-raised);
   }
 
   /* When there are more columns than fit, the lines go all the way across. */
@@ -80,10 +197,10 @@
   }
 
   .data-grid__table[aria-busy="true"] .data-grid__header::after {
-    animation: data-grid-scan 1.1s 150ms linear infinite;
+    animation: data-grid-run 1.1s 150ms linear infinite;
   }
 
-  @keyframes data-grid-scan {
+  @keyframes data-grid-run {
     from {
       background-position: -70% 0;
       opacity: 1;
@@ -92,6 +209,40 @@
     to {
       background-position: 170% 0;
       opacity: 1;
+    }
+  }
+
+  /* And one sweeps down the grid. A theme without glow does not have it. */
+  .data-grid__frame::after {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 7rem;
+    border-bottom: 1px solid var(--dg-light);
+    background: linear-gradient(
+      transparent,
+      color-mix(in srgb, var(--dg-light) 22%, transparent)
+    );
+    content: "";
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .data-grid__frame[data-state="loading"]::after {
+    animation: data-grid-sweep 1.6s 150ms linear infinite;
+  }
+
+  @keyframes data-grid-sweep {
+    from {
+      opacity: 1;
+      top: -7rem;
+    }
+
+    to {
+      opacity: 1;
+      top: 100%;
     }
   }
 
@@ -104,7 +255,18 @@
   }
 
   .data-grid__body .data-grid__row {
-    border-bottom: 1px solid var(--dg-border);
+    border-bottom: 1px solid var(--dg-line);
+    animation: data-grid-enter var(--dg-row-enter) backwards;
+  }
+
+  .data-grid__body .data-grid__row:nth-child(even) {
+    background: var(--dg-bg-stripe);
+  }
+
+  @keyframes data-grid-enter {
+    from {
+      opacity: 0;
+    }
   }
 
   .data-grid__body .data-grid__row:last-child {
@@ -112,8 +274,13 @@
   }
 
   .data-grid__body .data-grid__row:hover {
-    background: var(--dg-bg-hover);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--dg-accent) 14%, transparent),
+      color-mix(in srgb, var(--dg-accent) 5%, transparent) 40%
+    );
     box-shadow: inset 2px 0 var(--dg-accent);
+    color: var(--dg-text-strong);
   }
 
   .data-grid__heading,
@@ -124,17 +291,27 @@
     white-space: nowrap;
   }
 
+  .data-grid__cell {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Nothing in the database, and not a grid that forgot something. */
+  .data-grid__cell:empty::after {
+    color: var(--dg-text-dim);
+    content: "–" / "";
+    opacity: 0.55;
+  }
+
   .data-grid__heading {
     color: var(--dg-text-dim);
-    font-size: 0.75rem;
+    font-size: 0.923em;
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    letter-spacing: var(--dg-heading-spacing);
+    text-transform: var(--dg-heading-case);
   }
 
   .data-grid .is-number {
     text-align: right;
-    font-variant-numeric: tabular-nums;
   }
 
   /* Sorting */
@@ -169,7 +346,7 @@
 
   .data-grid__sort:hover {
     background: var(--dg-accent-soft);
-    color: var(--dg-text);
+    color: var(--dg-text-strong);
   }
 
   .data-grid__sort-arrow {
@@ -189,7 +366,7 @@
   .data-grid__heading[aria-sort="ascending"],
   .data-grid__heading[aria-sort="descending"] {
     color: var(--dg-accent);
-    text-shadow: var(--dg-glow);
+    text-shadow: 0 0 0.75rem var(--dg-light);
   }
 
   .data-grid__heading[aria-sort="ascending"] .data-grid__sort-arrow,
@@ -238,11 +415,14 @@
   .data-grid__filter-chosen {
     height: var(--dg-control-height);
     padding: 0 0.5rem;
-    border: 1px solid var(--dg-border-strong);
-    border-radius: 0;
+    border: 1px solid var(--dg-line-strong);
+    border-radius: var(--dg-radius-control);
     background-color: var(--dg-bg-control);
     color: var(--dg-text);
     font: inherit;
+    transition:
+      border-color 120ms,
+      box-shadow 120ms;
   }
 
   .data-grid__filter-from,
@@ -258,10 +438,17 @@
     width: calc(1.25ch + 1rem + 1px);
     padding: 0 0.5rem;
     border-right: 0;
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
     appearance: none;
     color: var(--dg-accent);
     cursor: pointer;
     text-overflow: clip;
+  }
+
+  .data-grid__filter-operator + .data-grid__filter-inputs .data-grid__filter-input {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
   }
 
   .data-grid__filter-input::placeholder {
@@ -281,7 +468,7 @@
   .data-grid__filter-operator option,
   select.data-grid__filter-from option,
   .data-grid__page-size option {
-    background: var(--dg-bg-header);
+    background: var(--dg-bg-raised);
   }
 
   select.data-grid__filter-from,
@@ -290,9 +477,15 @@
     overflow: hidden;
     padding-right: 1.5rem;
     appearance: none;
-    background-image: var(--dg-chevron);
-    background-position: right 0.5rem center;
+    /* A small triangle, made of two halves. An image would have its own color. */
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--dg-text-dim) 50%),
+      linear-gradient(-45deg, transparent 50%, var(--dg-text-dim) 50%);
+    background-position:
+      right calc(0.5rem + 4px) center,
+      right 0.5rem center;
     background-repeat: no-repeat;
+    background-size: 4px 4px;
     cursor: pointer;
     text-align: left;
     text-overflow: ellipsis;
@@ -305,13 +498,13 @@
   }
 
   .data-grid__filter:has([aria-invalid="true"]) .data-grid__filter-input {
-    border-color: var(--dg-error);
+    border-color: var(--dg-bad);
   }
 
   .data-grid__filter-error {
     width: 100%;
     margin: 0.3rem 0 0;
-    color: var(--dg-error);
+    color: var(--dg-bad);
     font-size: 0.6875rem;
   }
 
@@ -323,12 +516,30 @@
     position-area: bottom span-right;
     position-try-fallbacks: flip-block, flip-inline;
     min-width: anchor-size(width);
+    max-height: 20rem;
     margin: 2px 0;
     padding: 0.35rem 0;
+    overflow: auto;
     border: 1px solid var(--dg-accent);
-    background: var(--dg-bg-header);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.6);
+    border-radius: var(--dg-radius-control);
+    background: var(--dg-bg-raised);
+    box-shadow:
+      0 0 1.25rem color-mix(in srgb, var(--dg-light) 35%, transparent),
+      0 0.75rem 2rem rgb(0 0 0 / 0.28);
     color: var(--dg-text);
+  }
+
+  /* A browser that cannot put the list below its button shows it in the middle of
+     the window. */
+  @supports not (anchor-name: --data-grid) {
+    .data-grid__filter-options {
+      min-width: 14rem;
+      margin: auto;
+    }
+
+    .data-grid__filter-options::backdrop {
+      background: rgb(0 0 0 / 0.45);
+    }
   }
 
   .data-grid__filter-options label {
@@ -348,6 +559,81 @@
     accent-color: var(--dg-accent);
   }
 
+  /* What a grid says when it has no rows to show */
+
+  .data-grid__notice {
+    position: absolute;
+    z-index: 3;
+    /* Below the headings and filters, roughly. */
+    inset: 5rem 0 0;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 0.875rem;
+    padding: 1rem;
+    pointer-events: none;
+    text-align: center;
+  }
+
+  /* Only for screen readers. */
+  .data-grid__frame:is([data-state="loading"], [data-state="shown"]) .data-grid__notice {
+    inset: auto;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .data-grid__frame:is([data-state="loading"], [data-state="shown"])
+    .data-grid__notice-controls {
+    display: none;
+  }
+
+  .data-grid__notice::before {
+    --size: 3.25rem;
+    display: grid;
+    width: var(--size);
+    height: var(--size);
+    place-items: center;
+    border: 1px dashed var(--dg-line-strong);
+    border-radius: 50%;
+    background: var(--dg-bg);
+    color: var(--dg-text-dim);
+    content: "∅" / "";
+    font-size: 1.375rem;
+  }
+
+  .data-grid__frame[data-state="failed"] .data-grid__notice::before {
+    border: 1px solid var(--dg-bad);
+    box-shadow: 0 0 1.5rem color-mix(in srgb, var(--dg-bad) var(--dg-glow), transparent);
+    color: var(--dg-bad);
+    content: "!" / "";
+    font-weight: 700;
+  }
+
+  .data-grid__status {
+    margin: 0;
+    padding: 0.25rem 0.75rem;
+    background: var(--dg-bg);
+    color: var(--dg-text-strong);
+    font-size: 1.077em;
+    letter-spacing: 0.02em;
+  }
+
+  .data-grid__notice-controls {
+    display: flex;
+    gap: 0.5rem;
+    pointer-events: auto;
+  }
+
+  .data-grid__notice-controls .data-grid__button {
+    height: 2.125rem;
+    padding: 0 1rem;
+    border-color: var(--dg-accent);
+    color: var(--dg-accent);
+  }
+
   /* Footer */
 
   .data-grid__footer {
@@ -357,8 +643,9 @@
     gap: 0.5rem 1.5rem;
     min-height: 2.75rem;
     padding: 0.375rem 0.75rem;
-    border-top: 1px solid var(--dg-border-strong);
-    background: var(--dg-bg-header);
+    border-top: 1px solid var(--dg-line-strong);
+    border-radius: 0 0 var(--dg-radius) var(--dg-radius);
+    background: var(--dg-bg-raised);
     color: var(--dg-text-dim);
   }
 
@@ -367,6 +654,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.375rem;
+  }
+
+  .data-grid__total {
+    color: var(--dg-text-strong);
+    font-variant-numeric: tabular-nums;
   }
 
   .data-grid__last-page {
@@ -384,9 +676,14 @@
   }
 
   /* It comes and goes, so it is where it moves nothing else. */
-  .data-grid__clear-filters {
+  .data-grid__footer .data-grid__clear-filters {
     order: 1;
     margin-left: auto;
+  }
+
+  /* There is one in the middle of the grid then. */
+  .data-grid__frame[data-state="empty"] + .data-grid__footer .data-grid__clear-filters {
+    display: none;
   }
 
   .data-grid__page-number {
@@ -395,21 +692,16 @@
 
   .data-grid__button:hover:not([aria-disabled="true"]) {
     border-color: var(--dg-accent);
+    background-color: var(--dg-accent-soft);
     color: var(--dg-accent);
+    box-shadow: 0 0 0.75rem color-mix(in srgb, var(--dg-light) 45%, transparent);
   }
 
   .data-grid :focus-visible {
     border-color: var(--dg-accent);
     outline: 1px solid var(--dg-accent);
     outline-offset: -1px;
-  }
-
-  .data-grid__status {
-    margin: 0;
-  }
-
-  .data-grid__status:empty {
-    display: none;
+    box-shadow: 0 0 0.75rem color-mix(in srgb, var(--dg-light) 60%, transparent);
   }
 
   .data-grid [hidden] {
@@ -417,9 +709,15 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .data-grid__body,
-    .data-grid__sort-arrow {
+    .data-grid *,
+    .data-grid__filter-option,
+    .data-grid__body .data-grid__row {
+      animation: none;
       transition: none;
+    }
+
+    .data-grid__frame[data-state="loading"]::after {
+      animation: none;
     }
 
     .data-grid__table[aria-busy="true"] .data-grid__header::after {

@@ -97,12 +97,14 @@
    :error "Could not load the rows"})
 
 (defn- status
-  "What to tell the user after `event`."
+  "What to tell the user after `event`. The state is for CSS."
   [{:keys [type row-count reason]}]
   (case type
-    :data-grid/query-requested {:text "Loading" :busy? true}
-    :data-grid/page-shown {:text (if (zero? row-count) "No rows" "")}
-    :data-grid/page-failed {:text (failure-text reason) :retry? true}))
+    :data-grid/query-requested {:state "loading" :text "Loading"}
+    :data-grid/page-shown (if (zero? row-count)
+                            {:state "empty" :text "No rows"}
+                            {:state "shown" :text ""})
+    :data-grid/page-failed {:state "failed" :text (failure-text reason)}))
 
 (defn- make-notices-bthread
   "Say whether the grid is loading, is empty, or has failed."
@@ -112,14 +114,16 @@
                   :data-grid/page-shown {:grid/id grid-id}
                   :data-grid/page-failed {:grid/id grid-id}}}
     (fn [{:keys [event]}]
-      (let [{:keys [text busy? retry?]} (status event)]
+      (let [{:keys [state text]} (status event)]
         {:bid {:request #{(view/send-ops
                            [(view/set-property grid-id "data-grid__status"
                                                "textContent" text)
                             (view/set-property grid-id "data-grid__retry"
-                                               "hidden" (not retry?))
+                                               "hidden" (not= "failed" state))
+                            (view/set-attribute grid-id "data-grid__frame"
+                                                "data-state" state)
                             (view/set-attribute grid-id "data-grid__table"
-                                                "aria-busy" (boolean busy?))])}}
+                                                "aria-busy" (= "loading" state))])}}
          :next-step :first}))]))
 
 (defn make-bthreads

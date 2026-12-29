@@ -2,6 +2,7 @@
   "Grids from the config to the DOM ops, over a real database."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [dev.onionpancakes.chassis.core :as chassis]
             [pavlov-data-grid.browser :as browser]
             [pavlov-data-grid.databases :as databases]
             [pavlov-data-grid.features.counting :as counting]
@@ -63,11 +64,13 @@
             (fn [browser]
               (loop [number 1
                      ids []]
+                ;; The pager shows its page before the rows are there.
                 (is (browser/wait-for
-                     #(= [(str number) "" total]
+                     #(= [(str number) "" total (inc (count ids))]
                          [(browser/page-number browser :all)
                           (browser/status browser :all)
-                          (browser/total browser :all)])))
+                          (browser/total browser :all)
+                          (first (browser/ids browser :all))])))
                 (let [ids (into ids (browser/ids browser :all))]
                   (if (browser/click! browser :all "data-grid__next-page")
                     (recur (inc number) ids)
@@ -155,6 +158,8 @@
                        (browser/wait-until-loaded browser :works :broken)
                        (is (= "" (browser/status browser :works)))
                        (is (= "Could not load the rows" (browser/status browser :broken)))
+                       (is (= ["shown" "failed"]
+                              (map #(browser/state browser %) [:works :broken])))
                        (is (not-any? #(str/includes? % "thing_name")
                                      @(:!payloads browser)))))))]
         (is (str/includes? log "query failed grid=:broken"))))))
@@ -168,9 +173,30 @@
         (fn [browser]
           (browser/wait-until-loaded browser :none)
           (is (= "No rows" (browser/status browser :none)))
+          (is (= "empty" (browser/state browser :none)))
           (is (= "0 rows" (browser/total browser :none)))
           (is (= "of 1" (browser/property browser :none "data-grid__page-count"
                                           "textContent"))))))))
+
+(deftest a-grid-has-the-classes-of-its-config
+  (databases/with-each
+    (fn [datasource]
+      (let [grid (make-grid datasource
+                            {:class "is-mine"
+                             :columns [{:id :id :label "ID" :class "is-key"}
+                                       {:id :thing :column :thing_name :label "Name"}]})
+            html (chassis/html (grid/shell (grid/make-page {:grids {:all grid}}) :all))]
+        (is (str/includes? html "<section class=\"data-grid is-mine\""))
+        (testing "and numbers line up on the right"
+          (is (str/includes? html "class=\"data-grid__heading is-number is-key\""))
+          (browser/with-page {:all grid}
+            (fn [browser]
+              (browser/wait-until-loaded browser :all)
+              (is (str/includes? (browser/body browser :all)
+                                 (str "<div class=\"data-grid__cell is-number is-key\""
+                                      " role=\"gridcell\">1</div>"
+                                      "<div class=\"data-grid__cell\"")))
+              (is (nil? (re-find #"is-number[^>]*>thing" (browser/body browser :all)))))))))))
 
 (deftest markup-in-data-is-text
   (databases/with-each

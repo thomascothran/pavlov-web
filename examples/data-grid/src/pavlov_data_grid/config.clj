@@ -4,6 +4,7 @@
             [malli.core :as m]
             [malli.error :as me]
             [malli.transform :as mt]
+            [pavlov-data-grid.cells :as cells]
             [pavlov-data-grid.view :as view]))
 
 (def ^:private source-schema
@@ -18,11 +19,13 @@
          [:fn {:error/message "should have only letters, digits, - and _"} view/html-id?]]]
    [:label :string]
    [:column {:optional true} :keyword]
-   [:class {:optional true} :string]])
+   [:class {:optional true} :string]
+   [:format {:optional true} [:string {:min 1}]]])
 
 (def ^:private grid-entries
   [[:label :string]
    [:source source-schema]
+   [:class {:optional true} :string]
    [:row-key {:optional true} [:vector {:min 1} :keyword]]
    [:page-size {:optional true :default 50} [:int {:min 1}]]
    [:timeout-seconds {:optional true :default 10} [:int {:min 1}]]])
@@ -58,12 +61,13 @@
 
 (defn prepare
   "Return `config` with its defaults, and with a `:type` for each column. Throw if
-  something in it is wrong, so that a mistake is found when the app starts.
+  something in it or in `:cells` is wrong, so that a mistake is found when the app
+  starts.
 
   `find-types` takes the config and returns a map of column name to type. A
   feature's `:check` takes the config with the types, and returns what is wrong
   with it, or nil."
-  [config features find-types]
+  [config {:keys [features cells]} find-types]
   (let [schema (schema features)
         config (m/decode schema config
                          (mt/default-value-transformer
@@ -73,8 +77,10 @@
         (throw (ex-info (str "The config of the grid " (pr-str (:label config))
                              " is not valid: " (pr-str errors))
                         {:errors errors}))))
-    (let [config (add-column-types config (find-types config))]
-      (when-let [problem (some #(% config) (keep :check features))]
+    (let [types (find-types config)
+          config (add-column-types config types)]
+      (when-let [problem (or (cells/problem config cells types)
+                             (some #(% config) (keep :check features)))]
         (throw (ex-info (str "The config of the grid " (pr-str (:label config))
                              " is not valid: " problem)
                         {:problem problem})))

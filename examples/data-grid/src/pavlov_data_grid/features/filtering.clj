@@ -488,7 +488,8 @@
        :else (text-inputs grid-id column))
      [:p {:class "data-grid__filter-error" :role "alert"}]]))
 
-(defn- controls
+(defn- clear-button
+  "One is always at hand, and one is where a grid says that it has no rows."
   [grid-id config]
   (when (seq (filter-columns config))
     [:button {:class "data-grid__button data-grid__clear-filters"
@@ -531,4 +532,5 @@
    :bthreads make-bthreads
    :sql {:filters add-filters}
    :header-cell header-cell
-   :controls controls})
+   :controls clear-button
+   :notice-controls clear-button})

@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phases 0 to 2 are done, and phase 3 is next. See [Phases](#phases).
+Status: phases 0 to 3 are done, and phase 4 is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting` and `paging`, and the
@@ -54,6 +54,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 ```clojure
 (def telemetry
   {:label   "Telemetry"                  ; for screen readers
+   :class   "is-wide"                    ; for your own CSS
    :source  {:table :telemetry}          ; a view works the same way
    ;; or     {:table [:ops :telemetry]}   ; schema-qualified
    ;; or     {:sql ["select ... where tenant = ?" 42]}
@@ -63,7 +64,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
               :filter #{:in} :options ["east" "west" "north"]}
              {:id :latency  :label "Latency" :sort? true
               :filter #{:between :> :<} :aggregates #{:avg :max}
-              :format :decimal :class "is-latency"}
+              :format "#,##0.0" :class "is-latency"}
              {:id :seen-at  :column :seen_at :label "Last seen"
               :sort? true :filter #{:between}}
              {:id :notes    :label "Notes"   :filter #{:contains}
@@ -87,16 +88,17 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 
 (def page
   (grid/make-page
-    {:grids    {:telemetry telemetry-grid}   ; grid ID -> grid
-     :bthreads (fn [request] {...})}))
+    {:grids         {:telemetry telemetry-grid}   ; grid ID -> grid
+     :bthreads      (fn [request] {...})
+     :client-events {:shop/order-opened [[:id :int]]}}))
 ```
 
-The keys that work now are `:label`, `:source`, `:row-key`, `:sort`, `:page-size`,
-`:page-sizes`, `:count` and `:timeout-seconds`, and for a column `:id`, `:label`,
-`:column`, `:class`, `:sort?`, `:filter` and `:options`. Each feature brings its own
-keys, and a key that no feature knows is an error. So the config above is refused
-until the later phases add the rest. Of the options, only `:cells` does not work
-yet.
+The keys that work now are `:label`, `:class`, `:source`, `:row-key`, `:sort`,
+`:page-size`, `:page-sizes`, `:count` and `:timeout-seconds`, and for a column `:id`,
+`:label`, `:column`, `:class`, `:format`, `:sort?`, `:filter` and `:options`. Each
+feature brings its own keys, and a key that no feature knows is an error. So the
+config above is refused until the later phases add the rest. All of the options
+work.
 
 - **The config is plain EDN.** The datasource and functions go in the second
   argument, so a config can live in a file.
@@ -128,7 +130,14 @@ yet.
 - **`:row-key`** makes the sort order total, so rows do not repeat or vanish
   between pages. It may be left out, for a view without a key. Selection is then
   off, and a config that asks for it is an error.
+- **`:format`** is a pattern of Java's `DecimalFormat` for a number, or of its
+  `DateTimeFormatter` for a date or a time. So it is plain data, and there is no
+  pattern language to learn or to write. One that does not suit the column's type is
+  an error at startup. Names of months and the like are in English.
 - **`:cells`** draws a column's cells. See [Custom cells](#custom-cells).
+- **`:client-events`** names the host's own events that a browser may send, with a
+  schema for each. An event of the grid or of Pavlov there is an error, because
+  `condition-set`, for one, has a part of a query in it.
 - **`make-page`** names the grids on a page. The same grid may appear twice, under
   two IDs. A browser can only reach the grids that its page names.
 - **`:bthreads`** lets the host app add behavior without editing the grid. For
@@ -215,7 +224,7 @@ Three core bthreads belong to no feature:
 - `query` gathers the parts into one request
 - `rows` accepts results and shows them
 - `notices` says that the grid is loading, is empty or has failed, and offers to try
-  again
+  again. It sets `data-state`, which the CSS follows
 
 On the server a feature is a plain map, and a grid is a vector of them:
 
@@ -229,7 +238,8 @@ On the server a feature is a plain map, and a grid is a vector of them:
    :sql           {:sort add-order}  ; part -> (fn [query value config])
    :heading       heading            ; grid ID, column, label -> Hiccup for the label
    :header-cell   header-cell        ; grid ID, column -> Hiccup for a row below the labels
-   :controls      controls})         ; grid ID, config -> Hiccup for the footer
+   :controls      controls           ; grid ID, config -> Hiccup for the footer
+   :notice-controls notice-controls}) ; the same, for where a grid says it has no rows
 
 (make-grid config {:datasource ds
                    :features   (conj grid/default-features my-feature)})
@@ -348,6 +358,8 @@ this too.
 | `pavlov_data_grid/sql.clj` | Runs the features' SQL functions, and has the dialect map |
 | `pavlov_data_grid/db.clj` | Runs, times out and cancels queries |
 | `pavlov_data_grid/html.clj` | Chassis markup for the shell, headers and rows |
+| `pavlov_data_grid/cells.clj` | What is in a cell: formats and custom cells |
+| `pavlov_data_grid/log.clj` | Logs a failure |
 | `pavlov_data_grid/export.clj` | CSV streaming |
 | `pavlov_data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
 | `pavlov_data_grid/client.cljs` | Starts the browser bprogram and its connection |
@@ -453,21 +465,35 @@ The view is kept in the URL's fragment, as names and texts that a person can rea
 ## Custom cells
 
 ```clojure
-:cells {:status {:render (fn [{:keys [value row]}]
-                           [:span {:class ["badge" (str "badge--" value)]} value])
+:cells {:status {:render (fn [{:keys [value text row]}]
+                           [:span {:class ["badge" (str "badge--" text)]} text])
                  :needs  #{:severity}}}
 ```
 
-- The function gets the database value and returns Hiccup. It is passed to
-  `make-grid`, so the config stays plain data.
-- `row` has the shown columns, and those in `:needs` even if they are hidden.
-- Chassis escapes text and attributes. It does not check that a link is safe, so
-  the README will warn against using a database value as a whole `:href`.
+- The function gets the database value and its text, and returns Hiccup. It is passed
+  to `make-grid`, so the config stays plain data.
+- `row` has the shown columns, by their IDs, and those in `:needs`. `:needs` can name
+  a column's ID or any other column of the source, so a cell can use what the grid
+  does not show. The query reads these too.
+- Chassis escapes text and attributes. Two things stay with the host, and the README
+  will warn of them:
+  - It does not check that a link is safe, so a database value must not be a whole
+    `:href`.
+  - A project can teach next.jdbc to turn JSON into maps. Hiccup takes a map for
+    attributes, so `[:span value]` is then not safe. `text` is always a string.
 - It runs on the server for each cell shown, so it must not do IO.
-- If it throws, the cell shows the plain value and the error is logged.
-- Cells may use `pavlov-on-click` with the host's own event. The host names the
-  events it accepts, with a schema, in `make-page`.
-- CSV export uses the plain value.
+- If it throws, the cell shows the plain text and the error is logged.
+- A cell can send an event of the host's own. `grid/send-on` makes the attributes, and
+  the host names the event in `make-page`:
+
+  ```clojure
+  [:button (grid/send-on :click {:type :shop/order-opened :id (:id row)}) "Open"]
+  ```
+
+  Such an event carries what it needs, so it means the same after the page of rows
+  has gone. A user can send any value that the schema allows, so the host's bthread
+  must still decide whether they may.
+- CSV export will use the plain value.
 
 ## Problems the design must handle
 
@@ -604,40 +630,50 @@ the database does:
 
 ## Look and theming
 
-So far there is one dark look, in one layer, with its variables on `.data-grid`. It has
-the cyan accents, glowing headings for sorted columns, marks on active and wrong
-filters, and a light that runs along the header while a query does. The rest of
-this section is for phase 3.
-
-- Structure and theme are in separate cascade layers, so a host's own CSS wins
-  without `!important`.
-- A theme is a set of variables on `.data-grid`:
+- A theme is a set of variables, and nothing else. All rules read them, so a new theme
+  needs no selectors:
 
   ```css
-  .data-grid[data-theme="cyber"] {
-    --dg-bg: #0e0e0e;
-    --dg-accent: #8ff5ff;
-    --dg-accent-alt: #ff6b98;
-    --dg-ok: #8eff71;
-    --dg-glow: 0 0 24px rgb(143 245 255 / 0.18);
-    --dg-row-height: 34px;
+  [data-theme="mine"] {
+    --dg-color-scheme: light;
+    --dg-bg: #fffdf7;
+    --dg-accent: #7a3cff;
+    --dg-glow: 0%;
+    ...
   }
   ```
 
-- **Cyber** is the default: near-black panels, cyan and magenta edges, glowing
-  active cell, a scan line across the grid while a query runs, and monospaced
-  figures. It uses the palette of the pages in `examples/web`.
-- **Paper**, a plain light theme, ships too. It proves that theming works, and is
-  a sensible start for a business app.
-- `:class` on the grid and on columns is added to the generated classes. Only the one
-  on columns works so far. State is
-  in attributes, such as `aria-sort` and `aria-selected`, so CSS can use it.
+- `data-theme` can be on the page, on the grid, or on anything between them. The
+  nearest one counts, because the variables are inherited. A page that switches
+  between light and dark needs one attribute on `html`.
+- To change a part of a theme, a host sets some of the variables on `.data-grid`. Soft
+  and glowing shades are made from the accent on the grid itself, so they follow it.
+- Themes and structure are in cascade layers, so a host's own CSS wins without
+  `!important`. A browser test checks this.
+- **Cyber** is the default: near-black panels, an edge that goes from cyan to magenta,
+  brackets on two corners, glowing headings for sorted columns, and rows that fade in.
+  While a query runs, a light runs along the header and another sweeps down the
+  grid. Both wait 150 ms, so that a quick query does not flash. It uses the palette of
+  the pages in `examples/web`. The glowing active cell comes with that, in phase 5.
+- **Paper** is a plain light theme. It proves that theming works, and is a sensible
+  start for a business app. It has no glow, corners or sweep.
+- The text colors of both have a contrast of at least 4.5 to 1 with the backgrounds of
+  the rows and the header. We worked this out, and no test checks it.
+- **Without rows**, the grid says so in its middle: with "Clear filters" if there are
+  any, or with "Try again" after a failure. The old rows then stay behind it, very
+  faint. Before the first rows, lines keep their place, so the page does not jump.
+- `:class` on the grid and on columns is added to the generated classes. Columns of
+  numbers get `is-number` by themselves. State is in attributes, such as `aria-sort`,
+  `data-state` and later `aria-selected`, so CSS can use it.
+- An empty cell shows a dash. It is made by CSS, so it is not in what a user copies.
 - Column widths are one `grid-template-columns` variable on the grid's table, so a
   resize is one DOM op, not one per cell.
-- `prefers-reduced-motion` turns the scan line and glow transitions off.
+- `prefers-reduced-motion` turns the moving lights and all transitions off. The
+  header's line then stays lit while a query runs.
 - The list of a pick-several filter is a popover, placed with CSS anchor
-  positioning. In a browser without that, it opens in the corner of the window. It
-  needs a fallback.
+  positioning. A browser without that shows it in the middle of the window. We tried
+  this in Chrome with those properties taken out of the stylesheet, and not in such a
+  browser.
 - Fonts fall back to system ones. The grid loads nothing from other sites.
 
 ## Accessibility and keys
@@ -701,6 +737,12 @@ process write to a file, and the browser tests run beside the dev server. A seco
 grid shows only the critical nodes, from a query with a parameter, and begins with
 the slowest.
 
+It draws its own cells: a badge for the status, a bar for the latency, whose color is
+from the status even in the grid that does not show it, and a button for the region.
+That sends an event of the demo, and a bthread of the demo then limits the second grid
+to the region with `condition-set`. The switch between the two themes is another such
+event. The choice of theme is not kept when the page is loaded again.
+
 `/orders` is for phase 7. It has two linked grids in the Paper theme: selecting an order
 shows its lines. One reads a query with a join, and has status badges as custom
 cells. It proves that nothing depends on the telemetry table.
@@ -736,6 +778,8 @@ Tests for groups and for old page numbers come with those features.
   - no more than `:max-open` groups are open
   - after a reconnect, the grid shows the last confirmed view. A browser test covers
     the plain case
+- **Cells:** formats on each database, cells that need other columns, that fail and that
+  have markup in them. The host's own events, and those that it may not name.
 - **Browser:** the main paths in Chrome, with the Squint bundle.
 
 ## Phases
@@ -752,10 +796,9 @@ Each ends with something that runs, with all suites passing.
 - [x] **2. Sorting and filtering.** Including sorting by several columns, and the
       dialect map. The view in the URL, with `resume`. The `conditions` feature, and
       the `:bthreads` of `make-page` that use it.
-- [ ] **3. Look.** Cyber and Paper themes, in a layer of their own. Empty and error
+- [x] **3. Look.** Cyber and Paper themes, in a layer of their own. Empty and error
       states. A class for the grid. A fallback for the list filter. Custom cells, with
-      `:needs` and the host's own events, and `:format` for plain ones. The dark look
-      from phase 2 is the start.
+      `:needs` and the host's own events, and `:format` for plain ones.
 - [ ] **4. Grouping.** Group bar, aggregates, open groups with pagers, focus.
 - [ ] **5. Browser bthreads.** Column resize, reorder and hide. Active cell.
       Offline and reconnecting.

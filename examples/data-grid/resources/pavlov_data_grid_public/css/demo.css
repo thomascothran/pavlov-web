@@ -1,27 +1,203 @@
-/* The demo page around the grids. */
+/* The demo page around the grids, and the cells that it draws itself. The page
+   uses the grid's variables, so it has the same theme. */
 body {
-  margin: 0 auto;
-  max-width: 88rem;
-  padding: 1.5rem;
-  background: #07090b;
-  color: #e8eef2;
+  --page-bg: #06080a;
+  --page-line: rgb(143 245 255 / 0.045);
+
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(60rem 28rem at 12% -8rem, rgb(143 245 255 / 0.13), transparent),
+    radial-gradient(48rem 26rem at 96% -10rem, rgb(255 107 152 / 0.1), transparent),
+    linear-gradient(var(--page-line) 1px, transparent 1px) 0 0 / 100% 2.5rem,
+    linear-gradient(90deg, var(--page-line) 1px, transparent 1px) 0 0 / 2.5rem 100%,
+    var(--page-bg);
+  color: var(--dg-text);
   font-family: system-ui, sans-serif;
+}
+
+[data-theme="paper"] body {
+  background: #eef1f5;
+}
+
+.page {
+  max-width: 88rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1.25rem 2rem;
 }
 
 h1 {
   margin: 0;
-  font-size: 1.75rem;
-  letter-spacing: -0.01em;
+  color: var(--dg-text-strong);
+  font-size: 1.875rem;
+  letter-spacing: -0.02em;
 }
 
-header p {
+.masthead p {
+  max-width: 42rem;
   margin: 0.5rem 0 0;
-  max-width: 44rem;
-  color: #93a1ad;
-  line-height: 1.5;
+  color: var(--dg-text-dim);
+  line-height: 1.55;
 }
 
-h2 {
-  margin: 2rem 0 0.75rem;
+.section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 1.75rem;
+  margin: 2.25rem 0 0.875rem;
+  scroll-margin-top: 1.5rem;
+}
+
+.section-heading h2 {
+  margin: 0;
+  color: var(--dg-text-strong);
+  font-size: 1.0625rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Theme switch */
+
+.themes {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--dg-line-strong);
+  border-radius: var(--dg-radius-control);
+  overflow: hidden;
+}
+
+.themes button {
+  padding: 0.5rem 1rem;
+  border: 0;
+  background: var(--dg-bg-control);
+  color: var(--dg-text-dim);
+  cursor: pointer;
+  font: 600 0.8125rem / 1 var(--dg-font);
+}
+
+.themes button:hover {
+  color: var(--dg-text-strong);
+}
+
+:root:not([data-theme="paper"]) .themes [value="cyber"],
+[data-theme="paper"] .themes [value="paper"] {
+  background: var(--dg-accent);
+  color: var(--dg-bg);
+}
+
+.themes button:focus-visible,
+.chip:focus-visible {
+  outline: 2px solid var(--dg-accent-alt);
+  outline-offset: -2px;
+}
+
+/* The region that the second grid is limited to */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.625rem;
+  border: 1px solid var(--dg-accent-alt);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--dg-accent-alt) 12%, transparent);
+  color: var(--dg-text-strong);
+  cursor: pointer;
+  font: 0.8125rem / 1 var(--dg-font);
+}
+
+.chip::after {
+  color: var(--dg-accent-alt);
+  content: "×" / "remove";
   font-size: 1rem;
+}
+
+/* Cells */
+
+.data-grid__cell.is-node {
+  color: var(--dg-text-strong);
+}
+
+.region {
+  margin: 0 -0.375rem;
+  padding: 0.25rem 0.375rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline dotted var(--dg-text-dim);
+  text-underline-offset: 0.3em;
+}
+
+.region:hover {
+  color: var(--dg-accent);
+  text-decoration-color: currentcolor;
+}
+
+.status {
+  --tone: var(--dg-ok);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: color-mix(in srgb, var(--tone) 82%, var(--dg-text-strong));
+}
+
+.status::before {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0.5rem color-mix(in srgb, var(--tone) var(--dg-glow), transparent);
+  content: "";
+}
+
+.is-degraded {
+  --tone: var(--dg-warn);
+}
+
+.is-critical {
+  --tone: var(--dg-bad);
+}
+
+.latency {
+  --tone: var(--dg-ok);
+  display: grid;
+  grid-template-columns: 1fr 5ch;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.latency.is-degraded {
+  --tone: var(--dg-warn);
+}
+
+.latency.is-critical {
+  --tone: var(--dg-bad);
+}
+
+.latency::before {
+  height: 0.3125rem;
+  background:
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--tone) 35%, transparent),
+        var(--tone)
+      )
+      0 0 / var(--part) 100% no-repeat,
+    color-mix(in srgb, var(--dg-text-dim) 16%, transparent);
+  content: "";
 }

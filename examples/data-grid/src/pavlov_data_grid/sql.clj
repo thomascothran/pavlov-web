@@ -41,10 +41,22 @@
     ;; query has any.
     (into [text] (concat (rest (get-in config [:source :sql])) params))))
 
+(defn selected
+  "What a page's query reads, as `[[key column-name]]`: the grid's columns by their
+  IDs, and then the source's columns that only custom cells need."
+  [{:keys [config cells]}]
+  (let [columns (mapv (juxt :id view/column-name) (:columns config))]
+    (into columns
+          (comp (mapcat :needs)
+                (remove (set (map first columns)))
+                (distinct)
+                (map (juxt identity identity)))
+          (vals cells))))
+
 (defn- base-query
   "The first page, without any features."
-  [{:keys [source columns row-key page-size]}]
-  (cond-> {:select (mapv view/column-name columns)
+  [{{:keys [source row-key page-size]} :config :as grid}]
+  (cond-> {:select (mapv second (selected grid))
            :from [(from source)]
            :limit page-size}
     (seq row-key) (assoc :order-by (mapv vector row-key))))
@@ -62,8 +74,8 @@
             (mapcat :sql features))))
 
 (defn- compiled
-  [{:keys [config] :as grid} scope parts]
-  (-> (base-query config)
+  [grid scope parts]
+  (-> (base-query grid)
       (apply-parts grid parts)
       ;; After the features, so that none can leave it out.
       (view/add-condition scope)))

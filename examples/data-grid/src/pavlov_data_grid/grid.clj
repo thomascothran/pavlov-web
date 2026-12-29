@@ -23,7 +23,7 @@
    counting/feature
    paging/feature])
 
-(defn- client-events
+(defn- grid-client-events
   "The events that a browser may send to a grid."
   [{:keys [config features]}]
   (into (core/client-events config)
@@ -35,7 +35,7 @@
   "The bthreads of one grid, with the grid's ID in their names."
   [grid-id {:keys [config features] :as grid}]
   (into {}
-        (for [bthreads (cons (core/make-bthreads grid-id (html/make-rows->html grid))
+        (for [bthreads (cons (core/make-bthreads grid-id (html/make-rows->html grid-id grid))
                              (for [{:keys [bthreads]} features
                                    :when bthreads]
                                (bthreads grid-id config)))
@@ -70,10 +70,14 @@
 
   `config` is plain data:
   - `:label` names the grid for screen readers
+  - `:class` is for your own CSS
   - `:source` is `{:table :name}`, `{:table [:schema :name]}`, or
     `{:sql [\"select ...\" & params]}`
   - `:columns` is a vector of `{:id :label}`, with `:column` if the database's
     name differs from the ID, and `:class` for CSS. A column can also have
+    - `:format`, a pattern of Java's `DecimalFormat` for a number, such as
+      `\"#,##0.0\"`, or of its `DateTimeFormatter` for a date or a time, such as
+      `\"d MMM yyyy\"`
     - `:sort?`, true if users may sort by it
     - `:filter`, a set of the ways in which users may filter it: `:=`,
       `:contains`, `:>`, `:>=`, `:<`, `:<=`, `:between` and `:in`. Which of them
@@ -95,20 +99,40 @@
   - `:scope` takes the Ring request of a browser's connection, and returns a
     HoneySQL condition that every query of that connection has, or nil. Use it
     for what a tenant or user may see
+  - `:cells` draws the cells of some columns, as `{column-id {:render f}}`. The
+    function gets a map and returns Hiccup, on the server. The map has the
+    `:value` from the database, its `:text`, and the `:row`, with a value for each
+    column's ID. `:needs` is a set of other columns that the row must have, which
+    the grid may not show. If the function throws, the cell shows the text.
+    Prefer the text to the value, which may not be a string: Hiccup takes a map
+    for attributes. Do not let the database decide the whole of a link
   - `:dialect` has what differs for a database other than DuckDB and PostgreSQL.
     It is merged over `pavlov-data-grid.sql/default-dialect`
   - `:features` replaces `default-features`"
-  [config {:keys [datasource scope dialect features]
+  [config {:keys [datasource scope cells dialect features]
            :or {features default-features}}]
   (let [grid {:datasource datasource
               :scope scope
+              :cells cells
               :dialect (merge sql/default-dialect dialect)
               :features features}
         grid (assoc grid :config
-                    (config/prepare config features
+                    (config/prepare config grid
                                     #(db/source-columns (assoc grid :config %))))]
     (check-features grid)
     grid))
+
+(defn- check-page-events
+  "The grids and Pavlov have events that no browser may send, such as those with
+  parts of a query."
+  [page-events]
+  (doseq [event-type (keys page-events)]
+    (when (or (not (qualified-keyword? event-type))
+              (re-find #"^(data-grid|pavlov|tech\.thomascothran\.pavlov)(\.|$)"
+                       (namespace event-type)))
+      (throw (ex-info (str "An event of the page needs a namespace of its own, which "
+                           (pr-str event-type) " does not have")
+                      {:type event-type})))))
 
 (defn make-page
   "Return a page of `:grids`, a map of grid ID to grid. They share one WebSocket
@@ -117,8 +141,15 @@
   `:bthreads` adds behavior of your own to that program, such as a link between
   two grids. It takes the Ring request of a browser's connection, and returns
   `{name bthread}`. Make new bthreads each time. A name may not be a vector that
-  starts with a grid's ID, because the grids use those."
-  [{:keys [grids bthreads]}]
+  starts with a grid's ID, because the grids use those.
+
+  `:client-events` names the events of your own that a browser may send, as a map
+  of event type to Malli entries, such as
+  `{:orders/order-opened [[:id :int]]}`. Everything else is dropped. See
+  `send-on` for the markup. A user can send any event that this allows, with any
+  value, so your bthreads must still decide whether they may."
+  [{:keys [grids bthreads client-events]}]
+  (check-page-events client-events)
   (doseq [grid-id (keys grids)]
     ;; It is also part of the HTML and of CSS selectors.
     (when-not (view/html-id? grid-id)
@@ -126,7 +157,21 @@
                            " _, not " (pr-str grid-id))
                       {:grid/id grid-id}))))
   {:grids grids
-   :bthreads bthreads})
+   :bthreads bthreads
+   :client-events client-events})
+
+(defn send-on
+  "The attributes with which an element sends an event of the page to the server.
+  `dom-event` is `:click`, `:change` or another that Pavlov listens for:
+
+  ```clojure
+  [:button (grid/send-on :click {:type :orders/order-opened :id 42}) \"Open\"]
+  ```
+
+  An input adds what is in it, as `:value`."
+  [dom-event event]
+  {(keyword (str "pavlov-on-" (name dom-event))) view/message-type
+   :pavlov-send (view/message event)})
 
 (defn shell
   "Hiccup for one of the page's grids."
@@ -143,14 +188,15 @@
 (defn websocket-handler
   "The Ring handler for the page's WebSocket. It does not check who is asking:
   wrap it in middleware for the origin and for authentication."
-  [{:keys [grids bthreads]}]
+  [{:keys [grids bthreads client-events]}]
   (connection/make-handler
    {:make-bthreads (fn [request]
                      (into (if bthreads (bthreads request) {})
                            (mapcat (fn [[grid-id grid]]
                                      (make-bthreads grid-id grid)))
                            grids))
-    :parse-event (client-events/make-parser (update-vals grids client-events))
+    :parse-event (client-events/make-parser (update-vals grids grid-client-events)
+                                            client-events)
     :make-subscribers (fn [request]
                         {:data-grid/db
                          (db/make-subscriber {:grids grids
