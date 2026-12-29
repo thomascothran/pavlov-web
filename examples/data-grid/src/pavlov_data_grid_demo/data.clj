@@ -21,7 +21,8 @@
           case when h2 % 100 < 82 then 'nominal'
                when h2 % 100 < 96 then 'degraded'
                else 'critical' end as status,
-          round(2 + (h3 % 10000) / 80.0, 1) as latency_ms,
+          -- Some nodes do not answer.
+          case when h3 % 50 <> 25 then round(2 + (h3 % 10000) / 80.0, 1) end as latency_ms,
           (h1 % 50000)::integer as packets,
           timestamp '2026-01-01 00:00:00'
             + to_seconds((h2 % 31536000)::bigint) as seen_at

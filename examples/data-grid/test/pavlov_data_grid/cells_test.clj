@@ -84,14 +84,17 @@
   (databases/with-each
     (fn [datasource]
       (let [log (java.io.StringWriter.)]
+        ;; The cell is drawn on this thread or on that of the query, which sees only
+        ;; the root binding.
         (with-redefs [*err* log]
-          (is (= [["1" "50!"] ["2" "it's"]]
-                 (take 2 (shown datasource
-                                {:columns [{:id :id :label "ID"}
-                                           {:id :name :label "Name"}]}
-                                ;; Hiccup is lazy, so this fails when it is drawn.
-                                {:cells {:id {:render (fn [_]
-                                                        (map #(/ % 0) [1]))}}})))))
+          (binding [*err* log]
+            (is (= [["1" "50!"] ["2" "it's"]]
+                   (take 2 (shown datasource
+                                  {:columns [{:id :id :label "ID"}
+                                             {:id :name :label "Name"}]}
+                                  ;; Hiccup is lazy, so this fails when it is drawn.
+                                  {:cells {:id {:render (fn [_]
+                                                          (map #(/ % 0) [1]))}}}))))))
         (is (str/includes? (str log) "cell :id failed grid=:all error=Divide by zero"))))))
 
 (deftest markup-in-a-drawn-cell-is-text

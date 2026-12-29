@@ -395,6 +395,11 @@
   }
 
   .data-grid__filter {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .data-grid__filter-condition {
     display: flex;
     flex-wrap: wrap;
   }
@@ -446,9 +451,108 @@
     text-overflow: clip;
   }
 
-  .data-grid__filter-operator + .data-grid__filter-inputs .data-grid__filter-input {
+  .data-grid__filter-operator
+    + .data-grid__filter-inputs
+    :is(.data-grid__filter-input, .data-grid__filter-from, .data-grid__filter-chosen) {
     border-start-start-radius: 0;
     border-end-start-radius: 0;
+  }
+
+  /* "Is empty" needs no text, so there is room for all of it. */
+  .data-grid__filter-operator:has(+ [hidden]) {
+    flex: 1;
+    min-width: 0;
+    border-right: 1px solid var(--dg-line-strong);
+    border-radius: var(--dg-radius-control);
+    color: var(--dg-text);
+    text-overflow: ellipsis;
+  }
+
+  /* To open another condition, or to close this one */
+  .data-grid__filter-button {
+    flex: none;
+    width: 1.375rem;
+    height: var(--dg-control-height);
+    margin-right: -0.25rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--dg-radius-control);
+    background: none;
+    color: var(--dg-text-dim);
+    cursor: pointer;
+    font: inherit;
+    font-size: 1.15em;
+    line-height: 1;
+  }
+
+  .data-grid__filter-button:hover {
+    background: var(--dg-accent-soft);
+    color: var(--dg-accent);
+  }
+
+  .data-grid__remove-filter:hover {
+    background: color-mix(in srgb, var(--dg-bad) 12%, transparent);
+    color: var(--dg-bad);
+  }
+
+  .data-grid__filter-button[aria-disabled="true"] {
+    background: none;
+    color: var(--dg-text-dim);
+    cursor: default;
+    opacity: 0.35;
+  }
+
+  /* All or any: two words, with a light behind the one that counts */
+  .data-grid__filter-match {
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+    color: var(--dg-text-dim);
+    font-size: 0.846em;
+  }
+
+  /* A line on either side joins the conditions above and below. */
+  .data-grid__filter-match::before,
+  .data-grid__filter-match::after {
+    flex: 1;
+    height: 1px;
+    background: var(--dg-line-strong);
+    content: "";
+  }
+
+  .data-grid__filter-match label {
+    position: relative;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid transparent;
+    border-radius: var(--dg-radius-control);
+    cursor: pointer;
+  }
+
+  .data-grid__filter-match label:hover {
+    color: var(--dg-text-strong);
+  }
+
+  .data-grid__filter-match label:has(:checked) {
+    border-color: color-mix(in srgb, var(--dg-accent) 55%, transparent);
+    background: var(--dg-accent-soft);
+    color: var(--dg-accent);
+    text-shadow: 0 0 0.75rem var(--dg-light);
+  }
+
+  .data-grid__filter-match label:has(:focus-visible) {
+    outline: 1px solid var(--dg-accent);
+  }
+
+  /* The word is the control. The button is still there for the keyboard. */
+  .data-grid__filter-match-choice {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    appearance: none;
+    cursor: inherit;
+    opacity: 0;
   }
 
   .data-grid__filter-input::placeholder {
@@ -472,6 +576,7 @@
   }
 
   select.data-grid__filter-from,
+  .data-grid__filter-operator:has(+ [hidden]),
   .data-grid__filter-chosen,
   .data-grid__page-size {
     overflow: hidden;
@@ -492,12 +597,13 @@
     white-space: nowrap;
   }
 
-  .data-grid__filter[data-active="true"] :is(select, input, button) {
+  .data-grid__filter-condition[data-active="true"]
+    :is(select, .data-grid__filter-input, .data-grid__filter-chosen) {
     border-color: var(--dg-accent);
     background-color: color-mix(in srgb, var(--dg-accent) 9%, var(--dg-bg-control));
   }
 
-  .data-grid__filter:has([aria-invalid="true"]) .data-grid__filter-input {
+  .data-grid__filter-condition:has([aria-invalid="true"]) .data-grid__filter-input {
     border-color: var(--dg-bad);
   }
 
@@ -573,6 +679,15 @@
     padding: 1rem;
     pointer-events: none;
     text-align: center;
+  }
+
+  /* Without rows, it has the room that they leave, however high the filters are. */
+  .data-grid__frame:is([data-state="empty"], [data-state="failed"]):has(
+      .data-grid__body:empty
+    )
+    .data-grid__notice {
+    top: auto;
+    height: 15rem;
   }
 
   /* Only for screen readers. */

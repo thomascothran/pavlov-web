@@ -43,6 +43,11 @@
                         (catch Exception error
                           (ex-message error))))]
         (is (nil? (message {})))
+        (is (nil? (message {:columns [{:id :id :label "ID" :options [1 2]
+                                       :filter #{:in :not-in :empty :not-empty}
+                                       :max-conditions 2}
+                                      {:id :thing :column :thing_name :label "Name"
+                                       :options ["thing 1"] :filter #{:not= :empty}}]})))
         (are [expected changes] (re-find expected (str (message changes)))
           #"no column \"nme\". It has \"id\", \"thing_name\""
           {:columns [{:id :nme :label "Name"}]}
@@ -87,8 +92,26 @@
           #":id has :options but no :filter"
           {:columns [{:id :id :label "ID" :options [1]}]}
 
-          #":id has :options, so its :filter can only be"
+          #":id has :options, so its :filter needs"
           {:columns [{:id :id :label "ID" :filter #{:in :>} :options [1]}]}
+
+          #":id has :options, so its :filter needs"
+          {:columns [{:id :id :label "ID" :filter #{:in :=} :options [1]}]}
+
+          #":id has :options, so its :filter needs"
+          {:columns [{:id :id :label "ID" :filter #{:empty} :options [1]}]}
+
+          #":id has the filter :not-in, which needs :options"
+          {:columns [{:id :id :label "ID" :filter #{:not-in}}]}
+
+          #":id is of the type :integer, which cannot have the filter :not-contains"
+          {:columns [{:id :id :label "ID" :filter #{:not-contains}}]}
+
+          #":id has :max-conditions but no :filter"
+          {:columns [{:id :id :label "ID" :max-conditions 2}]}
+
+          #":max-conditions"
+          {:columns [{:id :id :label "ID" :filter #{:=} :max-conditions 0}]}
 
           #":id has :options that are not of its type, :integer"
           {:columns [{:id :id :label "ID" :filter #{:in} :options [1 "two"]}]}

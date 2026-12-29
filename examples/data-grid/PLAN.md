@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phases 0 to 3 are done, and phase 3b is next. See [Phases](#phases).
+Status: phases 0 to 3b are done, and phase 4 is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting` and `paging`, and the
@@ -96,10 +96,10 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 
 The keys that work now are `:label`, `:class`, `:source`, `:row-key`, `:sort`,
 `:page-size`, `:page-sizes`, `:count` and `:timeout-seconds`, and for a column `:id`,
-`:label`, `:column`, `:class`, `:format`, `:sort?`, `:filter` and `:options`. Each
-feature brings its own keys, and a key that no feature knows is an error. So the
-config above is refused until the later phases add the rest. All of the options
-work.
+`:label`, `:column`, `:class`, `:format`, `:sort?`, `:filter`, `:options` and
+`:max-conditions`. Each feature brings its own keys, and a key that no feature knows is
+an error. So the config above is refused until the later phases add the rest. All of
+the options work.
 
 - **The config is plain EDN.** The datasource and functions go in the second
   argument, so a config can live in a file.
@@ -115,15 +115,16 @@ work.
 
   | Type | Filters |
   | --- | --- |
-  | Whole or decimal number | `:=`, `:>`, `:>=`, `:<`, `:<=`, `:between`, `:in` |
-  | Text | `:contains`, `:=`, `:in` |
-  | Date | As for numbers, without `:in` |
-  | Date and time | As for dates, without `:=`, which would find next to nothing |
-  | Yes or no | `:=` |
+  | Whole or decimal number | `:=`, `:not=`, `:>`, `:>=`, `:<`, `:<=`, `:between`, `:in`, `:not-in` |
+  | Text | `:contains`, `:not-contains`, `:=`, `:not=`, `:in`, `:not-in` |
+  | Date | As for numbers, without `:in` and `:not-in` |
+  | Date and time | As for dates, without `:=` and `:not=`. `:=` would find next to nothing |
+  | Yes or no | `:=`, `:not=` |
   | Anything else, such as an enum or a UUID | As for text, by its text |
 
-  `:in` needs `:options`, which are the choices. A column with options has only `:in`,
-  for several, or `:=`, for one.
+  All of them can have `:empty` and `:not-empty` too. `:in` and `:not-in` need
+  `:options`, which are the choices. A column with options has these two, to choose
+  several, or `:=` and `:not=`, to choose one.
 - **`:datasource` must not be a single connection**, because queries run at the
   same time.
 - **`:scope`** adds a condition to every query of a connection, including counts,
@@ -409,7 +410,7 @@ The events for groups, columns, selection and export are still to come, and so i
 `header-shown`.
 
 - Client to server: `retry-requested`, `sort-clicked`, `filter-changed`,
-  `filters-cleared`, `group-toggled`, `group-opened`, `group-closed`,
+  `filter-added`, `filter-removed`, `filters-cleared`, `group-toggled`, `group-opened`, `group-closed`,
   `group-page-requested`, `group-focused`, `focus-left`, `page-requested`,
   `page-size-changed`,
   `column-moved`, `column-resized`, `column-visibility-toggled`, `row-toggled`,
@@ -600,10 +601,10 @@ SQLite should need a dialect entry. SQL Server and Oracle also need different pa
 
 ## Several filters on a column
 
-This is for phase 3b. So far a column has one filter, with one operator. It cannot
-ask for "below 10 or above 100", or leave anything out.
+A column can ask for "below 10 or above 100", and can leave values out.
 
-**New operators.** Like the others, a column has them only if its `:filter` names them.
+**Leaving out, and "is empty".** Like the others, a column has these operators only if
+its `:filter` names them.
 
 | Operator | Meaning | Types |
 | --- | --- | --- |
@@ -616,10 +617,10 @@ ask for "below 10 or above 100", or leave anything out.
   a user who hides "east" does not expect to lose rows without a region.
 - `:empty` means null. An empty text counts as a value, as it does in a sort.
 - `:empty` and `:not-empty` need no text, so the text box is hidden, and they apply at
-  once. So far a filter without a text counts as not entered.
+  once. A column that has only these starts with "Any".
 
 **Several conditions.** `:max-conditions 2` on a column allows that many. It is 1 by
-default, so a config of today does not change.
+default.
 
 ```clojure
 {:id :latency :filter #{:between :> :<} :max-conditions 2}
@@ -630,19 +631,25 @@ default, so a config of today does not change.
   "any" of them. Columns are still joined by "and".
 - It is one switch for the column. "a and b or c" would need brackets.
 - A condition with nothing entered is left out, and one with a mistake keeps its last
-  right value, as now.
+  right value.
 - The page has all allowed rows of controls from the start, and hides those not in use.
-  Showing one then replaces no input that a user is typing in.
+  Showing one then replaces no input that a user is typing in. Each keeps its number, so
+  closing one moves none of the others.
+- Opening one moves the focus to it, and closing one moves it to the "+".
+- **Events:** `filter-added`, `filter-removed`, and `filter-changed` with a `:condition`,
+  which is the first if it is left out. The `:value` of the `:filters` part is
+  `{:latency [:< 10]}` for one condition, and `{:latency [:any [:< 10] [:> 100]]}` for
+  several. A host that listens to it must know both.
 - **SQL:** the "or" of a column is in brackets, so it cannot weaken the filters of other
   columns, the host's conditions or `:scope`. A test checks this.
 - **Links:** the first condition keeps the form it has, so old links still work. Later
   ones have a number, because a view is sorted by name and would lose their order:
 
   ```text
-  filter.latency.lt=10&filter.latency.2.gt=100&filter.latency.match=any
+  filter.latency.2.gt=100&filter.latency.lt=10&filter.latency.match=any
   ```
 
-- All of it stays within `filtering`. No other feature has to change.
+- All of it is within `filtering`. No other feature had to change.
 
 ## Grouping
 
@@ -846,7 +853,7 @@ Each ends with something that runs, with all suites passing.
 - [x] **3. Look.** Cyber and Paper themes, in a layer of their own. Empty and error
       states. A class for the grid. A fallback for the list filter. Custom cells, with
       `:needs` and the host's own events, and `:format` for plain ones.
-- [ ] **3b. Several filters on a column.** The operators that leave rows out, "is empty",
+- [x] **3b. Several filters on a column.** The operators that leave rows out, "is empty",
       and several conditions joined by "and" or "or". The random views of the tests
       have them too, on both databases.
 - [ ] **4. Grouping.** Group bar, aggregates, open groups with pagers, focus.

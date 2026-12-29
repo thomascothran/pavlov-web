@@ -11,12 +11,13 @@
   ["us-east" "us-west" "eu-north" "eu-central" "ap-south" "ap-east"])
 
 (def ^:private columns
-  [{:id :node :label "Node" :class "is-node" :sort? true :filter #{:contains :=}}
-   {:id :region :label "Region" :sort? true :filter #{:in} :options regions}
+  [{:id :node :label "Node" :class "is-node" :sort? true :max-conditions 2
+    :filter #{:contains :not-contains :=}}
+   {:id :region :label "Region" :sort? true :filter #{:in :not-in} :options regions}
    {:id :status :label "Status" :sort? true :filter #{:=}
     :options ["nominal" "degraded" "critical"]}
    {:id :latency :column :latency_ms :label "Latency (ms)" :format "0.0"
-    :sort? true :filter #{:between :> :<}}
+    :sort? true :max-conditions 3 :filter #{:between :> :< :empty :not-empty}}
    {:id :packets :label "Packets" :format "#,##0"
     :sort? true :filter #{:between :> :< :=}}
    {:id :seen-at :column :seen_at :label "Last seen" :format "d MMM yyyy, HH:mm:ss"
@@ -55,9 +56,10 @@
 (defn- latency-cell
   "Its color is that of the status, which the second grid does not show."
   [{:keys [value text row]}]
-  [:span {:class ["latency" (str "is-" (:status row))]
-          :style (format "--part: %.0f%%" (* 100.0 (/ value highest-latency)))}
-   text])
+  (when value
+    [:span {:class ["latency" (str "is-" (:status row))]
+            :style (format "--part: %.0f%%" (* 100.0 (/ value highest-latency)))}
+     text]))
 
 (def ^:private cells
   {:region {:render region-cell}

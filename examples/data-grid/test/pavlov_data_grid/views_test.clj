@@ -12,18 +12,21 @@
 
 (def ^:private operators
   "The filters of each column. The name is the one in links."
-  {:name ["contains" "eq"]
-   :region ["in"]
-   :amount ["eq" "gt" "gte" "lt" "lte" "between"]
-   :price ["gt" "gte" "lt" "lte" "between"]
-   :day ["eq" "gt" "gte" "lt" "lte" "between"]
-   :at ["gt" "gte" "lt" "lte" "between"]
-   :ok ["eq"]
-   :mood ["contains" "eq"]})
+  (update-vals
+   {:name ["contains" "not-contains" "eq" "neq"]
+    :region ["in" "not-in"]
+    :amount ["eq" "neq" "gt" "gte" "lt" "lte" "between"]
+    :price ["neq" "gt" "gte" "lt" "lte" "between"]
+    :day ["eq" "neq" "gt" "gte" "lt" "lte" "between"]
+    :at ["gt" "gte" "lt" "lte" "between"]
+    :ok ["eq" "neq"]
+    :mood ["contains" "not-contains" "eq" "neq"]}
+   #(conj % "empty" "not-empty")))
 
 (def ^:private config-operator
   {"contains" :contains "eq" := "gt" :> "gte" :>= "lt" :< "lte" :<=
-   "between" :between "in" :in})
+   "between" :between "in" :in "not-contains" :not-contains "neq" :not= "not-in" :not-in
+   "empty" :empty "not-empty" :not-empty})
 
 (def ^:private config
   {:label "Readings"
@@ -35,6 +38,7 @@
                     (cond-> {:id id
                              :label (name id)
                              :sort? true
+                             :max-conditions 3
                              :filter (set (map config-operator (operators id)))}
                       (= :at id) (assoc :column :taken_at)
                       (= :region id) (assoc :options ["east" "west" "north"]))))})
@@ -53,23 +57,40 @@
    :at #(LocalDateTime/parse %)
    :ok parse-boolean})
 
-(defn- matches?
-  [row [column operator & texts]]
+(defn- meets?
+  "True if a row meets one condition, `[operator & texts]`."
+  [row column [operator & texts]]
   (let [value (column row)
         parse (parse column identity)
         compared (fn [text] (compare value (parse text)))]
-    (and (some? value)
-         (case operator
-           "contains" (str/includes? (str/lower-case value) (str/lower-case (first texts)))
-           "eq" (zero? (compared (first texts)))
-           "gt" (pos? (compared (first texts)))
-           "gte" (not (neg? (compared (first texts))))
-           "lt" (neg? (compared (first texts)))
-           "lte" (not (pos? (compared (first texts))))
-           "in" (contains? (set texts) value)
-           "between" (let [[from to] texts]
-                       (and (or (= "" from) (not (neg? (compared from))))
-                            (or (= "" to) (not (pos? (compared to))))))))))
+    (if (nil? value)
+      ;; What leaves out one value does not leave out a row without any.
+      (contains? #{"empty" "not-contains" "neq" "not-in"} operator)
+      (case operator
+        "empty" false
+        "not-empty" true
+        "not-contains" (not (meets? row column (cons "contains" texts)))
+        "neq" (not (meets? row column (cons "eq" texts)))
+        "not-in" (not (meets? row column (cons "in" texts)))
+        "contains" (str/includes? (str/lower-case value) (str/lower-case (first texts)))
+        "eq" (zero? (compared (first texts)))
+        "gt" (pos? (compared (first texts)))
+        "gte" (not (neg? (compared (first texts))))
+        "lt" (neg? (compared (first texts)))
+        "lte" (not (pos? (compared (first texts))))
+        "in" (contains? (set texts) value)
+        "between" (let [[from to] texts]
+                    (and (or (= "" from) (not (neg? (compared from))))
+                         (or (= "" to) (not (pos? (compared to))))))))))
+
+(defn- matches?
+  "A filter is `[column & condition]`, or `[column :all & conditions]`, or the same
+  with `:any`."
+  [row [column match & conditions :as filter]]
+  (case match
+    :all (every? #(meets? row column %) conditions)
+    :any (boolean (some #(meets? row column %) conditions))
+    (meets? row column (rest filter))))
 
 (defn- in-order
   "Compare two rows. Empty values come last in either direction."
@@ -110,16 +131,24 @@
     (choose random ["a" "BETA" "%" "_" "50!" "'" "alpha" "zz"])
     (str (choose random (keep column databases/readings)))))
 
-(defn- random-filter
+(defn- random-condition
   [random column]
   (let [operator (choose random (operators column))
         [a b] (sort-by #((parse column identity) %)
                        (repeatedly 2 #(random-text random column)))]
-    (into [column operator]
+    (into [operator]
           (case operator
+            ("empty" "not-empty") []
             "between" (choose random [[a b] [a ""] ["" b]])
-            "in" (distinct [a b])
+            ("in" "not-in") (distinct [a b])
             [a]))))
+
+(defn- random-filter
+  [random column]
+  (let [conditions (repeatedly (choose random [1 1 2 3]) #(random-condition random column))]
+    (if (next conditions)
+      (into [column (choose random [:all :any])] conditions)
+      (into [column] (first conditions)))))
 
 (defn- random-view
   [random]
@@ -130,12 +159,22 @@
                   (take (choose random [0 1 2 3])
                         (shuffle-with random [:region :amount :price :day :at :ok])))}))
 
+(defn- filter->params
+  [[column match & conditions :as filter]]
+  (let [prefix (str "filter." (name column) ".")]
+    (concat
+     (for [[place [operator & texts]]
+           (map vector [prefix (str prefix "2.") (str prefix "3.")]
+                (if (keyword? match) conditions [(rest filter)]))
+           text (or texts [""])]
+       [(str place operator) text])
+     (when (= :any match)
+       [[(str prefix "match") "any"]]))))
+
 (defn- view->params
   [{:keys [filters order]}]
   (concat
-   (for [[column operator & texts] filters
-         text texts]
-     [(str "filter." (name column) "." operator) text])
+   (mapcat filter->params filters)
    (for [[column direction] order]
      ["sort" (str (name column) "." (name direction))])))
 
@@ -156,7 +195,7 @@
     (fn [datasource]
       (let [grid (make-grid datasource)
             random (Random. 42)]
-        (doseq [_ (range 60)
+        (doseq [_ (range 150)
                 :let [view (random-view random)
                       expected (expected-ids view)
                       params (sort-by first (view->params view))]]
@@ -226,7 +265,9 @@
                    #(= "Enter a whole number"
                        (browser/property
                         browser :all
-                        "data-grid__filter[data-column=\"amount\"] .data-grid__filter-error"
+                        (str "data-grid__filter[data-column=\"amount\"]"
+                             " .data-grid__filter-condition[data-condition=\"1\"]"
+                             " .data-grid__filter-error")
                         "textContent"))))
               (Thread/sleep 100)
               (is (= before (rows-sent)))))
@@ -332,3 +373,36 @@
                                       :id :region :value nil})
               (Thread/sleep 100)
               (shows browser {:filters [[:region "eq" "west"] [:amount "gt" "3"]]}))))))))
+
+(deftest any-of-a-column-is-only-about-that-column
+  (databases/with-each
+    (fn [datasource]
+      (let [amount [:amount :any ["lt" "0"] ["gt" "5"] ["empty"]]
+            east [:region "eq" "east"]
+            shown (fn [browser]
+                    [(browser/total browser :all) (browser/ids browser :all)])
+            expected (fn [view]
+                       (let [ids (expected-ids view)]
+                         [(str (count ids) " rows") (take 7 ids)]))]
+        (testing "not about what the scope and the host allow"
+          (browser/with-page
+            {:all (grid/make-grid config {:datasource datasource
+                                          :scope (constantly [:= :region "east"])})}
+            {:bthreads (constantly
+                        {:limit (b/scenario
+                                 [{:request #{{:type :data-grid/condition-set
+                                               :grid/id :all :id :ok
+                                               :value [:= :ok true]}}}])})
+             :views {:all (vec (view->params {:filters [amount]}))}}
+            (fn [browser]
+              (is (browser/wait-for
+                   #(= (expected {:filters [amount east [:ok "eq" "true"]]})
+                       (shown browser)))
+                  (pr-str (shown browser))))))
+        (testing "nor about the filters of other columns"
+          (browser/with-page {:all (make-grid datasource)}
+            {:views {:all (vec (view->params {:filters [amount [:name "contains" "a"]]}))}}
+            (fn [browser]
+              (browser/wait-until-loaded browser :all)
+              (is (= (expected {:filters [amount [:name "contains" "a"]]})
+                     (shown browser))))))))))

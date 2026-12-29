@@ -199,9 +199,67 @@ test("sorting and filtering change the rows and the address", () =>
     await nodes.until((rows) => rows.length === 50);
     assert.equal(await page.$eval(node, (input) => input.value), "");
     assert.equal(
-      await page.$$eval(`${grid}input:checked`, (inputs) => inputs.length),
+      await page.$$eval(`${grid}input[type="checkbox"]:checked`, (inputs) => inputs.length),
       0,
     );
+  }));
+
+test("a column can have several conditions", () =>
+  withPage(async (page) => {
+    const column = '[data-grid-id="telemetry"] .data-grid__filter[data-column="latency"] ';
+    const condition = (n, className) =>
+      `${column}[data-condition="${n}"] .data-grid__${className}`;
+    const visible = (selector) =>
+      page.$eval(selector, (e) => e.getBoundingClientRect().height > 0);
+    const focused = (selector) =>
+      page.waitForFunction((s) => document.activeElement.matches(s), {}, selector);
+    const nodes = rowReader(page, "telemetry");
+    const latencies = (test) =>
+      nodes.until((rows) => rows.length > 0 && rows.every((row) => test(row[3])));
+    await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
+    assert.equal(await visible(condition(2, "filter-operator")), false);
+    assert.equal(await visible(`${column}.data-grid__filter-match`), false);
+
+    await page.select(condition(1, "filter-operator"), "lt");
+    await page.type(condition(1, "filter-from"), "3");
+    await latencies((text) => text !== "" && Number(text) < 3);
+
+    // Opening one leaves alone what was just typed, and goes to the new one.
+    await page.type(condition(1, "filter-from"), ".5");
+    await page.click(`${column}.data-grid__add-filter`);
+    await focused(condition(2, "filter-operator"));
+    assert.equal(await page.$eval(condition(1, "filter-from"), (e) => e.value), "3.5");
+    await page.select(condition(2, "filter-operator"), "gt");
+    await page.type(condition(2, "filter-from"), "126");
+    await page.waitForSelector('[data-grid-id="telemetry"] [data-state="empty"]');
+    await page.click(`${column}input[value="any"]`);
+    await latencies((text) => text !== "" && (Number(text) < 3.5 || Number(text) > 126));
+
+    // "Is empty" needs no text.
+    await page.select(condition(1, "filter-operator"), "empty");
+    await latencies((text) => text === "" || Number(text) > 126);
+    assert.equal(await visible(condition(1, "filter-from")), false);
+    assert.equal(
+      await page.evaluate(() => location.hash),
+      "#telemetry.filter.latency.2.gt=126&telemetry.filter.latency.empty=" +
+        "&telemetry.filter.latency.match=any",
+    );
+    const before = await nodes.read();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await latencies((text) => text === "" || Number(text) > 126);
+    assert.deepEqual(await nodes.read(), before);
+    assert.equal(await page.$eval(condition(2, "filter-from"), (e) => e.value), "126");
+    assert.ok(await page.$eval(`${column}input[value="any"]`, (e) => e.checked));
+
+    await page.click(condition(2, "remove-filter"));
+    await latencies((text) => text === "");
+    await focused(`${column}.data-grid__add-filter`);
+    assert.equal(await visible(condition(2, "filter-operator")), false);
+
+    // One that opens again is empty.
+    await page.keyboard.press("Enter");
+    await focused(condition(2, "filter-operator"));
+    assert.equal(await page.$eval(condition(2, "filter-from"), (e) => e.value), "");
   }));
 
 test("a grid without rows says so, and can be cleared", () =>
