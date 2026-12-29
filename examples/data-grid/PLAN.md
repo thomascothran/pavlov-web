@@ -18,7 +18,8 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 
 ### Rules
 
-1. The browser holds one page of rows for each grid, as HTML. It never holds the result set.
+1. The browser holds one page of rows for each grid, as HTML. It never holds the
+   result set.
 2. The server owns the state: sort, filters, groups, page, column order and
    selection. The browser owns only what must react at once: the drag in
    progress and the active cell.
@@ -79,7 +80,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 (def telemetry-grid
   (grid/make-grid telemetry
     {:datasource ds
-     :dialect    {...}                      ; only for other databases
+     :dialect    {...}                 ; only for other databases
      :scope      (fn [request] [:= :tenant_id (get-in request [:session :tenant])])
      :cells      {:region {:render (fn [{:keys [value row]}]
                                      [:a.badge {:href (str "/regions/" value)} value])}}}))
@@ -93,8 +94,9 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 The keys that work now are `:label`, `:source`, `:row-key`, `:sort`, `:page-size`,
 `:page-sizes`, `:count` and `:timeout-seconds`, and for a column `:id`, `:label`,
 `:column`, `:class`, `:sort?`, `:filter` and `:options`. Each feature brings its own
-keys, and a key that no feature knows is an error. Of the options, only `:cells`
-does not work yet.
+keys, and a key that no feature knows is an error. So the config above is refused
+until the later phases add the rest. Of the options, only `:cells` does not work
+yet.
 
 - **The config is plain EDN.** The datasource and functions go in the second
   argument, so a config can live in a file.
@@ -205,6 +207,9 @@ client events it accepts, its part of the SQL, and its region of the page.
 | `export` | Download links | The latest query |
 | `resume` | Restoring a view after a reconnect or from the URL | Any part changing, to tell the browser |
 
+Each feature that a link may set also listens for `view-restored`, to take back its
+part. See [The view in the URL](#the-view-in-the-url).
+
 Three core bthreads belong to no feature:
 
 - `query` gathers the parts into one request
@@ -244,9 +249,11 @@ event type or part are an error at startup.
    filters. It does not tell `paging` to go to page 1. That is paging's own rule.
 4. **Feature namespaces do not require each other.** They may require only
    `view.cljc` and Pavlov. A test checks this.
-5. **Each selector has one owner.** The core draws bare headers and rows, then
-   announces `header-shown` and `page-shown`. Features then mark their own
-   attributes, such as `aria-sort` and `aria-selected`.
+5. **Each selector has one owner.** The core draws bare rows and announces
+   `page-shown`. Features then mark their own attributes, such as `aria-selected`.
+   Headings come with the page, and `sorting` marks its `aria-sort` on them. Once
+   `columns` can draw the header again, it must announce `header-shown`, so that
+   sorting and filtering show their state again.
 6. **No IO in feature bthreads.** They request `query-requested`. A subscriber
    does the work, so tests and the model checker can replace it.
 7. **Prefer a scenario for each story** over one bthread with many cases. A
@@ -269,9 +276,11 @@ Every feature announces its state in the same form:
 
 `:affects` says what kind of change it is: `:rows` (which rows match, or how they
 are grouped), `:order`, `:columns` or `:page`. Others react to the kind, not to a
-feature's name. A part that a link may have also carries `:params`, which are its
-names and texts for the address. So a new search feature resets the page and the count without
+feature's name. So a new search feature resets the page and the count without
 edits to either, and hiding a column does neither.
+
+A part that a link may have also carries `:params`, its names and texts for the
+address, such as `[["filter.region.eq" "east"]]`.
 
 `query` keeps the latest value of each part without knowing what any means. The
 SQL compiler applies the `:sql` function for each part to a HoneySQL map, in the
@@ -285,7 +294,7 @@ the user selects order 42:
 ```text
 selection-changed  orders
 condition-set      lines   order_id = 42
-part-changed       lines   :condition
+part-changed       lines   :conditions
 query-requested    lines   page 3 of order 42     <- wasted, and wrong
 part-changed       lines   :page 1
 query-requested    lines   page 1 of order 42
@@ -298,7 +307,7 @@ they have all reacted. The same click then gives:
 ```text
 selection-changed  orders
 condition-set      lines   order_id = 42
-part-changed       lines   :condition
+part-changed       lines   :conditions
 part-changed       lines   :page 1
 query-requested    lines   page 1 of order 42
 ```
@@ -326,14 +335,15 @@ this too.
 
 ### Files
 
-`export.clj`, `routes.clj` and most features and browser bthreads are still to come.
+`export.clj` and `routes.clj` are still to come. So are the features `grouping`,
+`open-groups`, `columns`, `selection` and `export`.
 
 | File | Contents |
 | --- | --- |
 | `pavlov_data_grid/config.clj` | Config schema, defaults, column types from metadata |
 | `pavlov_data_grid/view.cljc` | Pure functions and event constructors shared by features |
 | `pavlov_data_grid/core.cljc` | The `query`, `rows` and `notices` bthreads |
-| `pavlov_data_grid/features/*.cljc` | One file for each feature in the table |
+| `pavlov_data_grid/features/*` | One file for each feature in the table |
 | `pavlov_data_grid/grid.clj` | Merges features and config into a grid |
 | `pavlov_data_grid/sql.clj` | Runs the features' SQL functions, and has the dialect map |
 | `pavlov_data_grid/db.clj` | Runs, times out and cancels queries |
@@ -341,14 +351,15 @@ this too.
 | `pavlov_data_grid/export.clj` | CSV streaming |
 | `pavlov_data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
 | `pavlov_data_grid/client.cljs` | Starts the browser bprogram and its connection |
-| `pavlov_data_grid/client/*.cljc` | One file for each browser bthread, plus translators |
+| `pavlov_data_grid/client/*.cljc` | One file for each browser bthread, and `translate_click.cljc`, which adds the Shift key |
 | `pavlov_data_grid/client_events.clj` | Parses what browsers send, with the schemas of the features |
 | `pavlov_data_grid/routes.clj` | WebSocket and export routes |
 | `pavlov_data_grid_demo/` | Server, config, demo data, page |
 | `resources/pavlov_data_grid_public/css/data-grid.css` | Structure and themes |
 
 Bthreads are `.cljc` so that browser and server bthreads can be put together in
-one program on the JVM and model checked. The rows' HTML is made by a function
+one program on the JVM and model checked. `filtering.clj` is the exception, because it
+needs Java's dates, and it runs only on the server. The rows' HTML is made by a function
 passed to the core. Features return their controls as Hiccup, which is only data,
 and change them with DOM ops. So neither depends on Chassis.
 
@@ -364,7 +375,8 @@ and change them with DOM ops. So neither depends on Chassis.
 | `resume` | Begins each connection with the last view the server confirmed |
 | `address` | Only the browser has the address bar. Keeps the confirmed view there |
 
-They follow the same coupling rules. Everything else is forwarded to the server.
+The last three exist. They follow the same coupling rules. Everything else is
+forwarded to the server.
 
 `forward-events` has no list of events, which each new feature would have to
 extend. The markup holds the event instead, as the server wrote it:
@@ -375,14 +387,18 @@ extend. The markup holds the event instead, as the server wrote it:
 ```
 
 The browser sends that text as it is, with what is in the element if it is an
-input, and whether the Shift key was down. The server reads it and checks it against the feature's schema, like
-anything else from a browser.
+input, and whether the Shift key was down. The server reads it and checks it
+against the feature's schema, like anything else from a browser.
 
 ### Events
 
+The events for groups, columns, selection and export are still to come, and so is
+`header-shown`.
+
 - Client to server: `retry-requested`, `sort-clicked`, `filter-changed`,
-  `filters-cleared`, `group-toggled`, `group-opened`, `group-closed`, `group-page-requested`,
-  `group-focused`, `focus-left`, `page-requested`, `page-size-changed`,
+  `filters-cleared`, `group-toggled`, `group-opened`, `group-closed`,
+  `group-page-requested`, `group-focused`, `focus-left`, `page-requested`,
+  `page-size-changed`,
   `column-moved`, `column-resized`, `column-visibility-toggled`, `row-toggled`,
   `page-selection-toggled`, `export-clicked`, `resume-requested`.
 - Inside the server: `part-changed`, `condition-set`, `query-requested`,
@@ -414,8 +430,8 @@ The view is kept in the URL's fragment, as names and texts that a person can rea
 - **A fragment, not a query string**, because browsers do not send fragments to
   the server. Filter values then stay out of server logs. They are still in the
   browser's history and in any link a user shares.
-- It holds sort, filters, grouping and focus, page, page size, and column order
-  and visibility. It leaves out selection, open groups, widths and conditions set
+- It holds sort, filters, page and page size, and later grouping and focus, and
+  column order and visibility. It leaves out selection, open groups, widths and conditions set
   by the host.
 - What a grid shows by default is not in it.
 - The server sends `view-confirmed` after each change. The `address` bthread requests
@@ -485,10 +501,11 @@ not a guarantee, so the README will advise a `statement_timeout` in the database
 
 ### Clicks on a page that has gone
 
-A click can cross with a new page on the wire. Each rendered page has a number,
-the `:request/id` of its query, and rows and groups are addressed as page number plus position. The server keeps
-the real keys for the current page, and ignores other page numbers. So keys of
-any type or width never go through the browser.
+This matters once rows and groups can be clicked, in phases 4 and 6. A click can
+cross with a new page on the wire. Each rendered page has a number, the
+`:request/id` of its query, and rows and groups are addressed as page number plus
+position. The server keeps the real keys for the current page, and ignores other
+page numbers. So keys of any type or width never go through the browser.
 
 ### Safety
 
@@ -496,12 +513,13 @@ any type or width never go through the browser.
   its type and IDs. The parser turns them back into keywords only where the schema
   has one, and drops any key or event that it does not name.
 - Identifiers come from the config, looked up by column ID. An unknown ID is
-  rejected by the event schema, and the SQL compiler throws if it sees one.
+  rejected by the event schema, and left out of a link. So none reaches the SQL
+  compiler.
 - Values are parsed to the column's type and sent as parameters. Bad input shows
   an error on that filter and runs no query. The rows, and the link, keep the
   last filter that was right.
 - `%` and `_` in a "contains" filter are escaped.
-- Chassis escapes cell contents. Tests include markup in data and in labels.
+- Chassis escapes cell contents and labels. A test has markup in data.
 - Database error messages are logged. The browser gets a general one.
 - The WebSocket checks the origin, in the demo's middleware. Authentication
   belongs to the host app, as middleware on the grid's routes.
@@ -534,6 +552,10 @@ What follows from that:
 - **PostgreSQL's driver calls an enum a text**, but the database refuses to compare
   the two. So only the types that are known to be texts count as such. Any other is
   cast to a text for a filter, which cannot use an ordinary index.
+- **The order of texts is the database's own**, so letters can sort differently on
+  the two.
+- **A time with a time zone** is compared by the rules of the database's session. No
+  test covers this yet.
 - **Column metadata needs no rows.** A query with a false condition gives it on
   both.
 - **Aggregates need aliases**, because the default names differ.
@@ -545,8 +567,9 @@ table and a view take the same path.
 
 next.jdbc connects to many databases, but SQL differs between them: quoting,
 `nulls last`, `ilike`, and the text type used in casts. These are in one small
-dialect map, `default-dialect` in `sql.clj`, and a project can pass its own. **We will claim support only for DuckDB and PostgreSQL**, which
-the tests run. MySQL and SQLite should need a dialect entry. SQL Server and Oracle also need different paging.
+dialect map, `default-dialect` in `sql.clj`, and a project can pass its own. **We
+will claim support only for DuckDB and PostgreSQL**, which the tests run. MySQL and
+SQLite should need a dialect entry. SQL Server and Oracle also need different paging.
 
 ## Grouping
 
@@ -581,6 +604,11 @@ the database does:
 
 ## Look and theming
 
+So far there is one dark look, in one layer, with its variables on `.data-grid`. It has
+the cyan accents, glowing headings for sorted columns, marks on active and wrong
+filters, and a light that runs along the header while a query does. The rest of
+this section is for phase 3.
+
 - Structure and theme are in separate cascade layers, so a host's own CSS wins
   without `!important`.
 - A theme is a set of variables on `.data-grid`:
@@ -601,17 +629,22 @@ the database does:
   figures. It uses the palette of the pages in `examples/web`.
 - **Paper**, a plain light theme, ships too. It proves that theming works, and is
   a sensible start for a business app.
-- `:class` on the grid and on columns is added to the generated classes. State is
+- `:class` on the grid and on columns is added to the generated classes. Only the one
+  on columns works so far. State is
   in attributes, such as `aria-sort` and `aria-selected`, so CSS can use it.
-- Column widths are one `grid-template-columns` variable on the grid's root, so a
+- Column widths are one `grid-template-columns` variable on the grid's table, so a
   resize is one DOM op, not one per cell.
 - `prefers-reduced-motion` turns the scan line and glow transitions off.
+- The list of a pick-several filter is a popover, placed with CSS anchor
+  positioning. In a browser without that, it opens in the corner of the window. It
+  needs a fallback.
 - Fonts fall back to system ones. The grid loads nothing from other sites.
 
 ## Accessibility and keys
 
 `role="grid"`, with `aria-rowcount`, `aria-colcount`, `aria-sort`, and one tab
-stop.
+stop. So far there are `aria-colcount` and `aria-sort`, and headings and filters are
+ordinary controls that Tab reaches one by one. The rest comes in phase 5.
 
 | Key | Action |
 | --- | --- |
@@ -638,11 +671,13 @@ test must check memory use there.
 
 ## Changes outside the grid
 
+These are made. `devenv up` as a whole has not been run yet.
+
 | Where | Change |
 | --- | --- |
 | `devenv.nix` | Add the DuckDB command line, and build the browser code in `devenv up` |
 | `dev/dev.clj` | Start the demo on port 5081 |
-| Root `deps.edn` | Add the app, and `pavlov-devtools` to `:test`, for model checks |
+| Root `deps.edn` | Add the app. Add `pavlov-devtools` to `:test`, for model checks, and PostgreSQL's driver |
 | CI | Add a PostgreSQL service to the JVM job |
 
 The published library should need no changes.
@@ -663,18 +698,22 @@ hold up every other virtual thread.
 DuckDB `create table` statement. That took about a quarter of a second in our
 test. Each server process gets its own temporary file, because DuckDB lets only one
 process write to a file, and the browser tests run beside the dev server. A second
-grid shows only the critical nodes, from a query with a parameter.
+grid shows only the critical nodes, from a query with a parameter, and begins with
+the slowest.
 
-`/orders` has two linked grids in the Paper theme: selecting an order
+`/orders` is for phase 7. It has two linked grids in the Paper theme: selecting an order
 shows its lines. One reads a query with a join, and has status badges as custom
 cells. It proves that nothing depends on the telemetry table.
 
 ## Tests
 
+Tests for groups and for old page numbers come with those features.
+
 - **SQL:** each view state gives the expected rows on DuckDB. The same tests run
   on PostgreSQL when `PG_TEST_URL` is set, as it is in CI.
 - **Features alone:** each feature runs in a program with no other, driven by
-  events. A feature that cannot be tested this way is too coupled.
+  events. A feature that cannot be tested this way is too coupled. So far
+  `conditions` is tested only in a whole grid.
 - **Any combination:** the grid works with each feature left out in turn.
 - **Generated views:** for random valid view states, walking through the pages
   returns every matching row exactly once, in the order worked out without a
@@ -685,13 +724,18 @@ cells. It proves that nothing depends on the telemetry table.
 - **URL:** a view survives being written to a URL and read back. Links with
   invalid parts open without them.
 - **Model checks:** the core and its features with a database that can delay,
-  reorder and fail, then browser and server bthreads together, with a network that
-  can do the same:
+  reorder and fail. These exist:
   - rows from an old request are never shown after a newer request
   - the grid never stays in a loading state
   - a click that changes several parts causes one query
+  - the first query is for the whole of a restored view
+  - the browser is told only of whole views
+
+  Still to come, with the browser and server bthreads together and a network that can
+  delay and fail:
   - no more than `:max-open` groups are open
-  - after a reconnect, the grid shows the last confirmed view
+  - after a reconnect, the grid shows the last confirmed view. A browser test covers
+    the plain case
 - **Browser:** the main paths in Chrome, with the Squint bundle.
 
 ## Phases
@@ -702,16 +746,16 @@ Each ends with something that runs, with all suites passing.
       grids, each listing 50 rows, over one WebSocket.
 - [x] **1. Config and paging.** Config checks, column types, SQL compiler, count,
       page controls, cancelling, timeouts, errors. PostgreSQL in CI. The feature
-      map, with `paging` and `counting` as the first features. The first events from the browser,
-      so also `forward-events` and their parser. The coupling test exists, and
-      gains the rule that features do not require each other.
+      map, with `paging` and `counting` as the first features. The first events from
+      the browser, so also `forward-events` and their parser. The coupling test gains
+      the rule that features do not require each other.
 - [x] **2. Sorting and filtering.** Including sorting by several columns, and the
       dialect map. The view in the URL, with `resume`. The `conditions` feature, and
       the `:bthreads` of `make-page` that use it.
-- [ ] **3. Look.** Cyber and Paper themes, empty and error states. The stylesheet
-      from phase 2 already has the colors, the line that runs while loading, and the
-      marks for sorting and filters.
-      Custom cells.
+- [ ] **3. Look.** Cyber and Paper themes, in a layer of their own. Empty and error
+      states. A class for the grid. A fallback for the list filter. Custom cells, with
+      `:needs` and the host's own events, and `:format` for plain ones. The dark look
+      from phase 2 is the start.
 - [ ] **4. Grouping.** Group bar, aggregates, open groups with pagers, focus.
 - [ ] **5. Browser bthreads.** Column resize, reorder and hide. Active cell.
       Offline and reconnecting.
@@ -721,7 +765,7 @@ Each ends with something that runs, with all suites passing.
 
 The model for late results, for several parts changing at once, and for a grid that
 never stops loading was written in phase 1, and the one for restoring a view in
-phase 2. Each was seen to fail when its rules were broken on purpose.
+phase 2. Each was seen to fail when its main rules were broken on purpose.
 
 ## Later
 
