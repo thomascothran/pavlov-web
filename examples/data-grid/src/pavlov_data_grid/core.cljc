@@ -10,16 +10,21 @@
 
 (defn- make-query-bthread
   "Gather the parts that features announce, and ask for the rows when the browser
-  connects and when a part changes. It does not know what any part means.
+  connects, when a part changes and when a view is restored. It does not know what
+  any part means.
 
   Its priority is below that of the features. One click can change several parts,
   and this must wait for all of them. See PLAN.md."
   [grid-id]
   (b/step
    (fn [state event]
-     (let [state (or state {:parts {} :request-id 1 :needed? false})
+     (let [state (or state {:parts {} :request-id 1 :needed? false
+                             :connected? false})
            state (case (:type event)
-                   (:pavlov.web.server/connected :data-grid/retry-requested)
+                   :pavlov.web.server/connected
+                   (assoc state :connected? true :needed? true)
+
+                   (:data-grid/retry-requested :data-grid/view-restored)
                    (assoc state :needed? true)
 
                    :data-grid/part-changed
@@ -35,9 +40,10 @@
        [state
         (cond-> {:wait-on #{:pavlov.web.server/connected}
                  :wait-where {:data-grid/part-changed {:grid/id grid-id}
-                              :data-grid/retry-requested {:grid/id grid-id}}
+                              :data-grid/retry-requested {:grid/id grid-id}
+                              :data-grid/view-restored {:grid/id grid-id}}
                  :priority -10}
-          (:needed? state)
+          (and (:connected? state) (:needed? state))
           (assoc :request #{{:type :data-grid/query-requested
                              :grid/id grid-id
                              :purpose :rows

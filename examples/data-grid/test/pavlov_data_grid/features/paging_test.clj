@@ -48,6 +48,24 @@
            (pages-after [(request 5)
                          {:type :data-grid/page-size-changed :value 100}])))))
 
+(defn- restore [& params]
+  {:type :data-grid/view-restored :params (vec params)})
+
+(deftest a-restored-page
+  (is (= [[1 50] [3 100]]
+         (pages-after [(restore ["page" "3"] ["size" "100"])])))
+  (testing "stays when the other parts are restored too"
+    (is (= [[1 50] [3 50]]
+           (pages-after [(restore ["page" "3"]) (other-part #{})]))))
+  (testing "is the default for what a link has wrong"
+    (doseq [params [[["page" "0"]] [["page" "-1"]] [["page" "x"] ["size" "7"]]
+                    [["page" "9999999999999999999999"]] [["sort" "page"]]]]
+      (is (= [[1 50] [2 50] [1 50]]
+             (pages-after [(request 2) (apply restore params)])))))
+  (testing "is the last one if there are fewer"
+    (is (= [[1 50] [9 50] [3 50]]
+           (pages-after [(total 1000) (restore ["page" "9"]) (total 101)])))))
+
 (deftest other-parts
   (testing "new rows or a new order lead back to the first page"
     (doseq [kind [:rows :order]]

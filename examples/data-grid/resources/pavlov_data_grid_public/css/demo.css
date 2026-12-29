@@ -1,14 +1,27 @@
 /* The demo page around the grids. */
 body {
   margin: 0 auto;
-  max-width: 80rem;
+  max-width: 88rem;
   padding: 1.5rem;
-  background: #0e0e0e;
-  color: #ffffff;
+  background: #07090b;
+  color: #e8eef2;
   font-family: system-ui, sans-serif;
 }
 
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  letter-spacing: -0.01em;
+}
+
+header p {
+  margin: 0.5rem 0 0;
+  max-width: 44rem;
+  color: #93a1ad;
+  line-height: 1.5;
+}
+
 h2 {
-  margin-top: 2rem;
+  margin: 2rem 0 0.75rem;
   font-size: 1rem;
 }

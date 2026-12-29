@@ -5,12 +5,22 @@
             [pavlov-data-grid.connection :as connection]
             [pavlov-data-grid.core :as core]
             [pavlov-data-grid.db :as db]
+            [pavlov-data-grid.features.conditions :as conditions]
             [pavlov-data-grid.features.counting :as counting]
+            [pavlov-data-grid.features.filtering :as filtering]
             [pavlov-data-grid.features.paging :as paging]
-            [pavlov-data-grid.html :as html]))
+            [pavlov-data-grid.features.resume :as resume]
+            [pavlov-data-grid.features.sorting :as sorting]
+            [pavlov-data-grid.html :as html]
+            [pavlov-data-grid.sql :as sql]
+            [pavlov-data-grid.view :as view]))
 
 (def default-features
-  [counting/feature
+  [resume/feature
+   conditions/feature
+   sorting/feature
+   filtering/feature
+   counting/feature
    paging/feature])
 
 (defn- client-events
@@ -63,10 +73,17 @@
   - `:source` is `{:table :name}`, `{:table [:schema :name]}`, or
     `{:sql [\"select ...\" & params]}`
   - `:columns` is a vector of `{:id :label}`, with `:column` if the database's
-    name differs from the ID, and `:class` for CSS
+    name differs from the ID, and `:class` for CSS. A column can also have
+    - `:sort?`, true if users may sort by it
+    - `:filter`, a set of the ways in which users may filter it: `:=`,
+      `:contains`, `:>`, `:>=`, `:<`, `:<=`, `:between` and `:in`. Which of them
+      suit depends on the column's type
+    - `:options`, a vector of values for users to choose from. The filter is then
+      `#{:=}` for one or `#{:in}` for several
   - `:row-key` lists the database columns that identify a row. Without it, the
     database may give rows in another order for each page, so that some are shown
     twice and others never
+  - `:sort` is the order to begin with, such as `[[:seen-at :desc]]`
   - `:page-size` is the number of rows to show, 50 by default
   - `:page-sizes` are the sizes to choose from
   - `:count` is `:exact`, or `:none` for a source that is too large to count
@@ -78,29 +95,38 @@
   - `:scope` takes the Ring request of a browser's connection, and returns a
     HoneySQL condition that every query of that connection has, or nil. Use it
     for what a tenant or user may see
+  - `:dialect` has what differs for a database other than DuckDB and PostgreSQL.
+    It is merged over `pavlov-data-grid.sql/default-dialect`
   - `:features` replaces `default-features`"
-  [config {:keys [datasource scope features]
+  [config {:keys [datasource scope dialect features]
            :or {features default-features}}]
-  (let [grid {:config (config/prepare config features
-                                      #(db/source-columns datasource %))
-              :datasource datasource
+  (let [grid {:datasource datasource
               :scope scope
-              :features features}]
+              :dialect (merge sql/default-dialect dialect)
+              :features features}
+        grid (assoc grid :config
+                    (config/prepare config features
+                                    #(db/source-columns (assoc grid :config %))))]
     (check-features grid)
     grid))
 
 (defn make-page
   "Return a page of `:grids`, a map of grid ID to grid. They share one WebSocket
-  and one bprogram. A grid may appear under two IDs."
-  [{:keys [grids]}]
+  and one bprogram. A grid may appear under two IDs.
+
+  `:bthreads` adds behavior of your own to that program, such as a link between
+  two grids. It takes the Ring request of a browser's connection, and returns
+  `{name bthread}`. Make new bthreads each time. A name may not be a vector that
+  starts with a grid's ID, because the grids use those."
+  [{:keys [grids bthreads]}]
   (doseq [grid-id (keys grids)]
     ;; It is also part of the HTML and of CSS selectors.
-    (when-not (and (simple-keyword? grid-id)
-                   (re-matches #"[A-Za-z][A-Za-z0-9_-]*" (name grid-id)))
+    (when-not (view/html-id? grid-id)
       (throw (ex-info (str "A grid's ID must be a keyword of letters, digits, - and"
                            " _, not " (pr-str grid-id))
                       {:grid/id grid-id}))))
-  {:grids grids})
+  {:grids grids
+   :bthreads bthreads})
 
 (defn shell
   "Hiccup for one of the page's grids."
@@ -117,11 +143,12 @@
 (defn websocket-handler
   "The Ring handler for the page's WebSocket. It does not check who is asking:
   wrap it in middleware for the origin and for authentication."
-  [{:keys [grids]}]
+  [{:keys [grids bthreads]}]
   (connection/make-handler
-   {:make-bthreads (fn [_request]
-                     (into {} (mapcat (fn [[grid-id grid]]
-                                        (make-bthreads grid-id grid)))
+   {:make-bthreads (fn [request]
+                     (into (if bthreads (bthreads request) {})
+                           (mapcat (fn [[grid-id grid]]
+                                     (make-bthreads grid-id grid)))
                            grids))
     :parse-event (client-events/make-parser (update-vals grids client-events))
     :make-subscribers (fn [request]

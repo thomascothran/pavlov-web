@@ -112,7 +112,7 @@
       (let [grids {:mine (make-grid datasource {:page-size 5}
                                     {:scope (fn [{:keys [last-id]}]
                                               (when last-id [:<= :id last-id]))})}]
-        (browser/with-page grids {:last-id 7}
+        (browser/with-page grids {:request {:last-id 7}}
           (fn [browser]
             (browser/wait-until-loaded browser :mine)
             (is (= "7 rows" (browser/total browser :mine)))
@@ -127,9 +127,13 @@
 (deftest a-grid-works-without-any-one-feature
   (databases/with-each
     (fn [datasource]
-      (doseq [[features expected] {[] nil
-                                   [counting/feature] "120 rows"
-                                   [paging/feature] nil}]
+      (doseq [[features expected]
+              (into {[] nil
+                     [counting/feature] "120 rows"
+                     [paging/feature] nil}
+                    (for [{:keys [id]} grid/default-features]
+                      [(filterv #(not= id (:id %)) grid/default-features)
+                       (when (not= :counting id) "120 rows")]))]
         (browser/with-page {:all (make-grid datasource {} {:features features})}
           (fn [browser]
             (is (browser/wait-for #(and (= "" (browser/status browser :all))

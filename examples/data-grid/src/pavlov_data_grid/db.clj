@@ -1,6 +1,7 @@
 (ns pavlov-data-grid.db
   "Run a grid's queries outside its bprogram."
-  (:require [next.jdbc :as jdbc]
+  (:require [clojure.string :as str]
+            [next.jdbc :as jdbc]
             [next.jdbc.result-set :as result-set]
             [pavlov-data-grid.sql :as sql]
             [tech.thomascothran.pavlov.bprogram :as bp])
@@ -150,6 +151,11 @@
         nil)
       nil)))
 
+(def ^:private text-type-names
+  #{"text" "varchar" "char" "bpchar" "name" "character varying" "character"
+    "nvarchar" "nchar" "varchar2" "nvarchar2" "tinytext" "mediumtext" "longtext"
+    "ntext"})
+
 (defn- column-type
   "What a column holds, whatever the database calls it."
   [jdbc-type type-name]
@@ -157,7 +163,10 @@
     #{Types/TINYINT Types/SMALLINT Types/INTEGER Types/BIGINT} :integer
     #{Types/DECIMAL Types/NUMERIC Types/REAL Types/FLOAT Types/DOUBLE} :decimal
     #{Types/CHAR Types/VARCHAR Types/LONGVARCHAR Types/NCHAR Types/NVARCHAR
-      Types/LONGNVARCHAR} :text
+      Types/LONGNVARCHAR}
+    ;; PostgreSQL's driver says this of an enum too, but the database does not
+    ;; compare one with a text.
+    (if (contains? text-type-names (str/lower-case type-name)) :text :other)
     #{Types/BOOLEAN Types/BIT} :boolean
     #{Types/DATE} :date
     #{Types/TIMESTAMP Types/TIMESTAMP_WITH_TIMEZONE} :timestamp
@@ -167,15 +176,15 @@
       :other)))
 
 (defn source-columns
-  "Return a map of column name to type for a config's source: `:integer`,
-  `:decimal`, `:text`, `:boolean`, `:date`, `:timestamp` or `:other`."
-  [datasource {:keys [source timeout-seconds]}]
+  "Return a map of column name to type for a grid's source: `:integer`, `:decimal`,
+  `:text`, `:boolean`, `:date`, `:timestamp` or `:other`."
+  [{:keys [datasource config] :as grid}]
   (jdbc/on-connection [connection datasource]
     ;; Run, and not only prepared, because DuckDB cannot describe a query before
     ;; it knows the types of its parameters.
     (with-open [^PreparedStatement statement
-                (jdbc/prepare connection (sql/columns-query source)
-                              {:timeout timeout-seconds})
+                (jdbc/prepare connection (sql/columns-query grid)
+                              {:timeout (:timeout-seconds config)})
                 ^ResultSet results (.executeQuery statement)]
       (let [metadata (.getMetaData results)]
         (into {}

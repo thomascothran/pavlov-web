@@ -14,11 +14,13 @@
 
 (defn- unwrap
   "The event in a message. For an element with `pavlov-send`, that is the
-  attribute's text, with what is in the element if it is an input."
-  [{:keys [event value] :as message}]
+  attribute's text, with what is in the element if it is an input, and whether
+  the Shift key was down."
+  [{:keys [event value shift?] :as message}]
   (if (string? event)
     (cond-> (edn/read-string event)
-      (some? value) (assoc :value value))
+      (some? value) (assoc :value value)
+      (some? shift?) (assoc :shift? shift?))
     message))
 
 (defn- event-parser

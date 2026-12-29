@@ -3,36 +3,96 @@
    layer. The full themes come later: see PLAN.md. */
 @layer data-grid {
   .data-grid {
-    --dg-bg: #0e0e0e;
-    --dg-bg-header: #131313;
-    --dg-border: #262626;
-    --dg-text: #ffffff;
-    --dg-text-dim: #adaaaa;
+    --dg-bg: #0b0d10;
+    --dg-bg-header: #11151a;
+    --dg-bg-control: #0b0d10;
+    --dg-bg-hover: rgb(143 245 255 / 0.06);
+    --dg-border: #232a32;
+    --dg-border-strong: #34404c;
+    --dg-text: #e8eef2;
+    --dg-text-dim: #93a1ad;
     --dg-accent: #8ff5ff;
+    --dg-accent-soft: rgb(143 245 255 / 0.12);
+    --dg-error: #ff7d9f;
+    --dg-glow: 0 0 10px rgb(143 245 255 / 0.45);
     --dg-row-height: 34px;
+    --dg-control-height: 1.75rem;
+    --dg-column-min-width: 9.5rem;
+    --dg-timestamp-min-width: 17.5rem;
     --dg-max-height: 60vh;
+    --dg-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%2393a1ad' stroke-width='1.5'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E");
     --dg-font: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
     border: 1px solid var(--dg-border);
+    border-top: 2px solid var(--dg-accent);
     background: var(--dg-bg);
     color: var(--dg-text);
+    color-scheme: dark;
     font: 0.8125rem / 1.2 var(--dg-font);
+  }
+
+  .data-grid *,
+  .data-grid *::before,
+  .data-grid *::after {
+    box-sizing: border-box;
   }
 
   .data-grid__table {
     max-height: var(--dg-max-height);
     overflow: auto;
+    scrollbar-color: var(--dg-border-strong) transparent;
+  }
+
+  .data-grid__body {
+    transition: opacity 120ms;
   }
 
   .data-grid__table[aria-busy="true"] .data-grid__body {
-    opacity: 0.6;
+    opacity: 0.45;
   }
 
   .data-grid__header {
     position: sticky;
+    z-index: 1;
     top: 0;
+    border-bottom: 1px solid var(--dg-border-strong);
     background: var(--dg-bg-header);
-    color: var(--dg-accent);
+  }
+
+  /* When there are more columns than fit, the lines go all the way across. */
+  .data-grid__header,
+  .data-grid__body {
+    min-width: min-content;
+  }
+
+  /* A light runs along the header while a query does. It waits a little, so that
+     a quick query does not flash. */
+  .data-grid__header::after {
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--dg-accent), transparent)
+      no-repeat -40% 0 / 40% 100%;
+    content: "";
+    opacity: 0;
+  }
+
+  .data-grid__table[aria-busy="true"] .data-grid__header::after {
+    animation: data-grid-scan 1.1s 150ms linear infinite;
+  }
+
+  @keyframes data-grid-scan {
+    from {
+      background-position: -70% 0;
+      opacity: 1;
+    }
+
+    to {
+      background-position: 170% 0;
+      opacity: 1;
+    }
   }
 
   /* --dg-columns is set on the table, so one change resizes every row. */
@@ -41,7 +101,19 @@
     grid-template-columns: var(--dg-columns);
     align-items: center;
     min-height: var(--dg-row-height);
+  }
+
+  .data-grid__body .data-grid__row {
     border-bottom: 1px solid var(--dg-border);
+  }
+
+  .data-grid__body .data-grid__row:last-child {
+    border-bottom: 0;
+  }
+
+  .data-grid__body .data-grid__row:hover {
+    background: var(--dg-bg-hover);
+    box-shadow: inset 2px 0 var(--dg-accent);
   }
 
   .data-grid__heading,
@@ -52,10 +124,231 @@
     white-space: nowrap;
   }
 
+  .data-grid__heading {
+    color: var(--dg-text-dim);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
   .data-grid .is-number {
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
+
+  /* Sorting */
+
+  .data-grid__sort {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: calc(100% + 1.5rem);
+    height: var(--dg-row-height);
+    margin: 0 -0.75rem;
+    padding: 0 0.75rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    user-select: none;
+  }
+
+  /* The arrow then does not push the label away from the numbers below it. */
+  .is-number .data-grid__sort {
+    flex-direction: row-reverse;
+  }
+
+  .data-grid__sort-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .data-grid__sort:hover {
+    background: var(--dg-accent-soft);
+    color: var(--dg-text);
+  }
+
+  .data-grid__sort-arrow {
+    flex: none;
+    width: 0.5rem;
+    height: 0.4rem;
+    background: currentcolor;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+    opacity: 0;
+    transition: rotate 120ms;
+  }
+
+  .data-grid__sort:hover .data-grid__sort-arrow {
+    opacity: 0.4;
+  }
+
+  .data-grid__heading[aria-sort="ascending"],
+  .data-grid__heading[aria-sort="descending"] {
+    color: var(--dg-accent);
+    text-shadow: var(--dg-glow);
+  }
+
+  .data-grid__heading[aria-sort="ascending"] .data-grid__sort-arrow,
+  .data-grid__heading[aria-sort="descending"] .data-grid__sort-arrow {
+    opacity: 1;
+  }
+
+  .data-grid__heading[aria-sort="descending"] .data-grid__sort-arrow {
+    rotate: 180deg;
+  }
+
+  .data-grid__sort-place {
+    font-size: 0.6875rem;
+  }
+
+  /* Filters */
+
+  .data-grid__header-row {
+    align-items: start;
+    padding-bottom: 0.5rem;
+  }
+
+  .data-grid__header-cell {
+    min-width: 0;
+    padding: 0 0.5rem;
+  }
+
+  .data-grid__filter {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .data-grid__filter-inputs {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+  }
+
+  .data-grid__button,
+  .data-grid__page-number,
+  .data-grid__page-size,
+  .data-grid__filter-operator,
+  .data-grid__filter-from,
+  .data-grid__filter-input,
+  .data-grid__filter-chosen {
+    height: var(--dg-control-height);
+    padding: 0 0.5rem;
+    border: 1px solid var(--dg-border-strong);
+    border-radius: 0;
+    background-color: var(--dg-bg-control);
+    color: var(--dg-text);
+    font: inherit;
+  }
+
+  .data-grid__filter-from,
+  .data-grid__filter-input,
+  .data-grid__filter-chosen {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Wide enough for the sign that each choice starts with, and no more. */
+  .data-grid__filter-operator {
+    flex: none;
+    width: calc(1.25ch + 1rem + 1px);
+    padding: 0 0.5rem;
+    border-right: 0;
+    appearance: none;
+    color: var(--dg-accent);
+    cursor: pointer;
+    text-overflow: clip;
+  }
+
+  .data-grid__filter-input::placeholder {
+    color: var(--dg-text-dim);
+    opacity: 0.7;
+  }
+
+  .data-grid__filter-operator:disabled {
+    cursor: default;
+    opacity: 1;
+  }
+
+  .data-grid__filter-operator option {
+    color: var(--dg-text);
+  }
+
+  .data-grid__filter-operator option,
+  select.data-grid__filter-from option,
+  .data-grid__page-size option {
+    background: var(--dg-bg-header);
+  }
+
+  select.data-grid__filter-from,
+  .data-grid__filter-chosen,
+  .data-grid__page-size {
+    overflow: hidden;
+    padding-right: 1.5rem;
+    appearance: none;
+    background-image: var(--dg-chevron);
+    background-position: right 0.5rem center;
+    background-repeat: no-repeat;
+    cursor: pointer;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .data-grid__filter[data-active="true"] :is(select, input, button) {
+    border-color: var(--dg-accent);
+    background-color: color-mix(in srgb, var(--dg-accent) 9%, var(--dg-bg-control));
+  }
+
+  .data-grid__filter:has([aria-invalid="true"]) .data-grid__filter-input {
+    border-color: var(--dg-error);
+  }
+
+  .data-grid__filter-error {
+    width: 100%;
+    margin: 0.3rem 0 0;
+    color: var(--dg-error);
+    font-size: 0.6875rem;
+  }
+
+  .data-grid__filter-error:empty {
+    display: none;
+  }
+
+  .data-grid__filter-options {
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-block, flip-inline;
+    min-width: anchor-size(width);
+    margin: 2px 0;
+    padding: 0.35rem 0;
+    border: 1px solid var(--dg-accent);
+    background: var(--dg-bg-header);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.6);
+    color: var(--dg-text);
+  }
+
+  .data-grid__filter-options label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.75rem;
+    cursor: pointer;
+  }
+
+  .data-grid__filter-options label:hover {
+    background: var(--dg-accent-soft);
+  }
+
+  .data-grid__filter-option {
+    margin: 0;
+    accent-color: var(--dg-accent);
+  }
+
+  /* Footer */
 
   .data-grid__footer {
     display: flex;
@@ -63,7 +356,8 @@
     align-items: center;
     gap: 0.5rem 1.5rem;
     min-height: 2.75rem;
-    padding: 0.25rem 0.75rem;
+    padding: 0.375rem 0.75rem;
+    border-top: 1px solid var(--dg-border-strong);
     background: var(--dg-bg-header);
     color: var(--dg-text-dim);
   }
@@ -72,18 +366,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.375rem;
   }
 
-  .data-grid__button,
-  .data-grid__page-number,
-  .data-grid__page-size {
-    height: 1.75rem;
-    padding: 0 0.5rem;
-    border: 1px solid var(--dg-border);
-    background: var(--dg-bg);
-    color: var(--dg-text);
-    font: inherit;
+  .data-grid__last-page {
+    margin-right: 1rem;
   }
 
   .data-grid__button {
@@ -96,21 +383,49 @@
     opacity: 0.4;
   }
 
-  .data-grid__page-number {
-    width: 7ch;
+  /* It comes and goes, so it is where it moves nothing else. */
+  .data-grid__clear-filters {
+    order: 1;
+    margin-left: auto;
   }
 
-  .data-grid__button:hover:not([aria-disabled="true"]),
+  .data-grid__page-number {
+    width: 8ch;
+  }
+
+  .data-grid__button:hover:not([aria-disabled="true"]) {
+    border-color: var(--dg-accent);
+    color: var(--dg-accent);
+  }
+
   .data-grid :focus-visible {
     border-color: var(--dg-accent);
     outline: 1px solid var(--dg-accent);
+    outline-offset: -1px;
   }
 
   .data-grid__status {
     margin: 0;
   }
 
+  .data-grid__status:empty {
+    display: none;
+  }
+
   .data-grid [hidden] {
     display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .data-grid__body,
+    .data-grid__sort-arrow {
+      transition: none;
+    }
+
+    .data-grid__table[aria-busy="true"] .data-grid__header::after {
+      background: var(--dg-accent);
+      animation: none;
+      opacity: 1;
+    }
   }
 }

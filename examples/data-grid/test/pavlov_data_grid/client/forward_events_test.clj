@@ -19,11 +19,13 @@
       (submit! (click "a"))
       (submit! (click "a"))
       (submit! (assoc (click "b") :dom/input {:value "7" :name "x"}))
+      (submit! (assoc (click "d") :data-grid.client/shift? true))
       (submit! {:type :pavlov.web.server/disconnected})
       (submit! (click "offline"))
       (submit! {:type :pavlov.web.server/connected})
       (submit! (click "c"))
       @(bp/stop! program))
-    (is (= [["a" nil] ["a" nil] ["b" "7"] ["c" nil]]
+    (is (= [["a" nil] ["a" nil] ["b" "7"] ["d" nil] ["c" nil]]
            (map (juxt :event :value) @!sent)))
-    (is (= #{#{:type :event :value}} (set (map (comp set keys) @!sent))))))
+    (is (= [nil nil nil true nil] (map :shift? @!sent)))
+    (is (= #{#{:type :event :value :shift?}} (set (map (comp set keys) @!sent))))))

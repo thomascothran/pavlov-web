@@ -41,17 +41,40 @@
          :size new-size
          :number (inc (quot (* (dec number) size) new-size))))
 
+(defn- whole-number
+  [text]
+  (when (and text (re-matches #"[0-9]{1,9}" text))
+    (parse-long text)))
+
+(defn- restore
+  "The page of a restored view. What a link has wrong becomes the default."
+  [config event]
+  (let [[number] (view/param-values event "page")
+        [size] (view/param-values event "size")]
+    {:number (max 1 (or (whole-number number) 1))
+     :size (or (some #{(whole-number size)} (page-sizes config))
+               (:page-size config))
+     :total nil
+     :announced nil}))
+
+(defn- params
+  [{:keys [page-size]} {:keys [number size]}]
+  (cond-> []
+    (not= 1 number) (conj ["page" (str number)])
+    (not= page-size size) (conj ["size" (str size)])))
+
 (defn- waiting
   "Bid for what both bthreads follow."
   [grid-id]
   {:wait-where {:data-grid/part-changed {:grid/id grid-id}
+                :data-grid/view-restored {:grid/id grid-id}
                 :data-grid/total-changed {:grid/id grid-id}
                 :data-grid/page-requested {:grid/id grid-id}}})
 
 (defn- make-page-bthread
-  "Announce the page, and return to the first one when the rows or their order
-  change."
-  [grid-id {:keys [page-size]}]
+  "Announce the page. Return to the first one when the rows or their order change,
+  and to the last one when it turns out that there are fewer."
+  [grid-id {:keys [page-size] :as config}]
   (b/step
    (fn [state event]
      (let [{:keys [announced] :as state}
@@ -62,8 +85,12 @@
              (= :data-grid/page-size-changed (:type event))
              (resize (:value event))
 
+             (= :data-grid/view-restored (:type event))
+             (merge (restore config event))
+
              (= :data-grid/total-changed (:type event))
-             (assoc :total (:total event))
+             (as-> state (let [state (assoc state :total (:total event))]
+                           (assoc state :number (nearest-page state (:number state)))))
 
              (view/affects? event #{:rows})
              (assoc :total nil)
@@ -81,7 +108,8 @@
                           {:grid/id grid-id})
           (not= page announced)
           (assoc :request #{(view/part-changed grid-id :page page
-                                               (if announced #{:page} #{}))}))]))))
+                                               (if announced #{:page} #{})
+                                               (params config page))}))]))))
 
 (defn- button-ops
   "Make a button lead to page `number`, or to none if it is nil. It is not
@@ -131,7 +159,8 @@
              (= :page (:part event))
              (update :pager merge (:value event) {:more? false})
 
-             (view/affects? event #{:rows})
+             (or (view/affects? event #{:rows})
+                 (= :data-grid/view-restored (:type event)))
              (update :pager merge {:total nil :more? false})
 
              (= :data-grid/total-changed (:type event))

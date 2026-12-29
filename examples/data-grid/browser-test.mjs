@@ -60,14 +60,14 @@ function recordSockets() {
   };
 }
 
-async function withPage(run) {
+async function withPage(run, fragment = "") {
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage();
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.evaluateOnNewDocument(recordSockets);
-    await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await page.goto(baseUrl + "/" + fragment, { waitUntil: "domcontentloaded" });
     await run(page);
     assert.deepEqual(pageErrors, []);
   } finally {
@@ -76,6 +76,22 @@ async function withPage(run) {
 }
 
 const rows = (id) => `[data-grid-id="${id}"] .data-grid__body .data-grid__row`;
+
+// Reads a grid's rows as text.
+function rowReader(page, id) {
+  const read = () =>
+    page.$$eval(rows(id), (rows) =>
+      rows.map((row) => Array.from(row.children, (cell) => cell.textContent)),
+    );
+  const until = async (matches) => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      if (matches(await read())) return;
+      await sleep(50);
+    }
+    assert.fail(`The rows are ${JSON.stringify((await read()).slice(0, 3))}`);
+  };
+  return { read, until };
+}
 
 before(async () => {
   await startServer();
@@ -114,6 +130,135 @@ test("a grid loads again after a lost connection", () =>
     await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
     assert.equal(await page.evaluate(() => window.appSockets.length), 2);
   }));
+
+test("sorting and filtering change the rows and the address", () =>
+  withPage(async (page) => {
+    const grid = '[data-grid-id="telemetry"] ';
+    const column = (name, className) =>
+      `${grid}.data-grid__${className}[data-column="${name}"]`;
+    const nodes = rowReader(page, "telemetry");
+    await nodes.until((rows) => rows[0]?.[0] === "SYNTH-0000001");
+
+    await page.click(`${column("latency", "heading")} button`);
+    await nodes.until((rows) => rows[0][3] === "2.0");
+    await page.click(`${column("latency", "heading")} button`);
+    await nodes.until((rows) => rows[0][3] === "127.0");
+    await page.keyboard.down("Shift");
+    await page.click(`${column("node", "heading")} button`);
+    await page.keyboard.up("Shift");
+    await page.waitForFunction(
+      (heading) => document.querySelector(heading).textContent.endsWith("2"),
+      {},
+      column("node", "heading"),
+    );
+    assert.deepEqual(
+      await page.$$eval(`${grid}.data-grid__heading`, (headings) =>
+        headings.map((heading) => heading.ariaSort),
+      ),
+      ["ascending", "none", "none", "descending", "none", "none"],
+    );
+
+    // A list stays open, for several choices.
+    await page.click(`${grid}.data-grid__filter-chosen`);
+    await page.click(`${grid}input[value="eu-north"]`);
+    await page.click(`${grid}input[value="ap-east"]`);
+    await nodes.until(
+      (rows) => new Set(rows.map((row) => row[1])).size === 2,
+    );
+    await page.keyboard.press("Escape");
+
+    // The answer to the first letters must not replace those typed since.
+    const node = `${column("node", "filter")} .data-grid__filter-from`;
+    await page.focus(node);
+    await page.keyboard.type("00", { delay: 300 });
+    await page.keyboard.type("0012", { delay: 30 });
+    await nodes.until(
+      (rows) => rows.length > 0 && rows.every((row) => row[0].includes("000012")),
+    );
+    assert.equal(await page.$eval(node, (input) => input.value), "000012");
+    assert.ok(await page.$eval(node, (input) => input === document.activeElement));
+
+    // A mistake is shown, and the rows stay.
+    const before = await nodes.read();
+    await page.type(`${column("packets", "filter")} .data-grid__filter-from`, "x");
+    await page.waitForFunction(
+      (filter) => document.querySelector(filter).textContent.includes("whole number"),
+      {},
+      column("packets", "filter"),
+    );
+    assert.deepEqual(await nodes.read(), before);
+
+    assert.equal(
+      await page.evaluate(() => location.hash),
+      "#telemetry.filter.node.contains=000012" +
+        "&telemetry.filter.region.in=eu-north&telemetry.filter.region.in=ap-east" +
+        "&telemetry.sort=latency.desc&telemetry.sort=node.asc",
+    );
+
+    await page.click(`${grid}.data-grid__clear-filters`);
+    await nodes.until((rows) => rows.length === 50);
+    assert.equal(await page.$eval(node, (input) => input.value), "");
+    assert.equal(
+      await page.$$eval(`${grid}input:checked`, (inputs) => inputs.length),
+      0,
+    );
+  }));
+
+const link =
+  "#telemetry.filter.latency.between=40&telemetry.filter.latency.between=60.5" +
+  "&telemetry.page=3&telemetry.sort=seen-at.desc&critical-nodes.page=2";
+
+test("a link opens its view, which lasts through a lost connection", () =>
+  withPage(async (page) => {
+    const nodes = rowReader(page, "telemetry");
+    const shown = async () => ({
+      rows: await nodes.read(),
+      page: await page.$eval(
+        '[data-grid-id="telemetry"] .data-grid__page-number',
+        (input) => input.value,
+      ),
+      other: await page.$eval(
+        '[data-grid-id="critical-nodes"] .data-grid__page-number',
+        (input) => input.value,
+      ),
+      from: await page.$eval(
+        '[data-grid-id="telemetry"] [data-column="latency"] .data-grid__filter-from',
+        (input) => input.value,
+      ),
+      hash: await page.evaluate(() => location.hash),
+    });
+    await nodes.until((rows) => rows.length === 50);
+    const first = await shown();
+    assert.deepEqual(
+      { ...first, rows: null },
+      { rows: null, page: "3", other: "2", from: "40", hash: link },
+    );
+    assert.ok(first.rows.every((row) => row[3] >= 40 && row[3] <= 60.5));
+
+    await page.evaluate(() => {
+      document.querySelector(".data-grid__body").replaceChildren();
+      window.appSockets[0].close();
+    });
+    await nodes.until((rows) => rows.length === 50);
+    assert.deepEqual(await shown(), first);
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await nodes.until((rows) => rows.length === 50);
+    assert.deepEqual(await shown(), first);
+
+    // Another link on the same page does not load the page again.
+    await page.evaluate(() => {
+      window.samePage = true;
+      location.hash = "#telemetry.filter.node.eq=SYNTH-0000007&telemetry.page=x";
+    });
+    await nodes.until((rows) => rows.length === 1 && rows[0][0] === "SYNTH-0000007");
+    assert.equal((await shown()).other, "1");
+    assert.equal((await shown()).hash, "#telemetry.filter.node.eq=SYNTH-0000007");
+    await page.goBack();
+    await nodes.until((rows) => rows.length === 50);
+    assert.deepEqual(await shown(), first);
+    assert.ok(await page.evaluate(() => window.samePage));
+  }, link));
 
 test("the pager moves one grid, and leaves the other alone", () =>
   withPage(async (page) => {
@@ -186,7 +331,8 @@ test("a click while offline is not sent later", () =>
       window.sent = [];
       const send = WebSocket.prototype.send;
       WebSocket.prototype.send = function (text) {
-        window.sent.push(text);
+        // Each connection begins with the views of the grids.
+        if (!text.includes("resume-requested")) window.sent.push(text);
         return send.call(this, text);
       };
       window.appSockets[0].addEventListener("close", () =>

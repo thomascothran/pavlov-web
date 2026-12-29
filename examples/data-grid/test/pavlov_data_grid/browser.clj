@@ -84,17 +84,39 @@
                   :event (pr-str {:type event-type :grid/id grid-id})
                   :value value}))
 
+(defn resume!
+  "Send the view of a link, as `[[name text]]`."
+  [browser grid-id params]
+  (send! browser {:type "data-grid/resume-requested"
+                  :grid/id (name grid-id)
+                  :params params}))
+
+(defn view
+  "The view that the server last confirmed, or nil if there was no need to."
+  [{:keys [!payloads]} grid-id]
+  (->> @!payloads
+       (map edn/read-string)
+       (filter #(= [:data-grid.client/view-confirmed grid-id] ((juxt :type :grid/id) %)))
+       last
+       :params))
+
 (defn with-page
-  "Open one WebSocket on a page of `grids`, and call `f` with its browser."
+  "Open one WebSocket on a page of `grids`, and call `f` with its browser.
+
+  `options` has the Ring `:request`, the page's own `:bthreads`, and `:views`, a
+  map of grid ID to the view in the page's address."
   ([grids f] (with-page grids {} f))
-  ([grids request f]
+  ([grids {:keys [request bthreads views]} f]
    (let [!payloads (atom [])]
      (with-redefs [ring.websocket/send (fn [_websocket payload]
                                          (swap! !payloads conj payload))]
-       (let [handler (grid/websocket-handler (grid/make-page {:grids grids}))
-             listener (:ring.websocket/listener (handler request))
+       (let [handler (grid/websocket-handler (grid/make-page {:grids grids
+                                                             :bthreads bthreads}))
+             listener (:ring.websocket/listener (handler (or request {})))
              browser {:listener listener :!payloads !payloads}]
          ((:on-open listener) ::websocket)
+         (doseq [grid-id (keys grids)]
+           (resume! browser grid-id (get views grid-id [])))
          (try
            (f browser)
            (finally

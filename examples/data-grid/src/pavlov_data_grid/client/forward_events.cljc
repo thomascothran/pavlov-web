@@ -18,4 +18,5 @@
                    #{{:type :pavlov.web.server/send-event
                       :event {:type :data-grid.client/message
                               :event (:pavlov-send event)
-                              :value (:value (:dom/input event))}}}))])))
+                              :value (:value (:dom/input event))
+                              :shift? (:data-grid.client/shift? event)}}}))])))

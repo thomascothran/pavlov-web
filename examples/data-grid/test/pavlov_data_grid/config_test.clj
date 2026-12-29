@@ -66,7 +66,35 @@
           {:columns [{:id :id}]}
 
           #"no_such_table"
-          {:source {:table :no_such_table}})))))
+          {:source {:table :no_such_table}}
+
+          #"only letters, digits, - and _"
+          {:columns [{:id :a.b :column :id :label "ID"}]}
+
+          #":sort names :id, which is not a column with :sort\? true"
+          {:sort [[:id :asc]]}
+
+          #":sort names a column twice"
+          {:sort [[:id :asc] [:id :desc]]
+           :columns [{:id :id :label "ID" :sort? true}]}
+
+          #":id is of the type :integer, which cannot have the filter :contains"
+          {:columns [{:id :id :label "ID" :filter #{:= :contains}}]}
+
+          #":id has the filter :in, which needs :options"
+          {:columns [{:id :id :label "ID" :filter #{:in}}]}
+
+          #":id has :options but no :filter"
+          {:columns [{:id :id :label "ID" :options [1]}]}
+
+          #":id has :options, so its :filter can only be"
+          {:columns [{:id :id :label "ID" :filter #{:in :>} :options [1]}]}
+
+          #":id has :options that are not of its type, :integer"
+          {:columns [{:id :id :label "ID" :filter #{:in} :options [1 "two"]}]}
+
+          #":filter .*should be"
+          {:columns [{:id :id :label "ID" :filter #{:like}}]})))))
 
 (deftest features-may-not-share-names
   (databases/with-each

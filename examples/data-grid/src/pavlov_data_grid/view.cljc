@@ -11,19 +11,57 @@
   - `:columns`
   - `:page`
 
-  It is empty when a feature only announces where it starts."
-  [grid-id part value affects]
-  {:type :data-grid/part-changed
-   :grid/id grid-id
-   :part part
-   :value value
-   :affects affects})
+  It is empty when a feature only announces where it starts, or takes back a view
+  that is restored.
+
+  `params` is what a link to this view has for the part: a vector of
+  `[name text]`, which is empty for the default. A name may appear more than once.
+  Leave `params` out for a part that a link must not set."
+  ([grid-id part value affects]
+   {:type :data-grid/part-changed
+    :grid/id grid-id
+    :part part
+    :value value
+    :affects affects})
+  ([grid-id part value affects params]
+   (assoc (part-changed grid-id part value affects)
+          :params params)))
 
 (defn affects?
   "True if `event` is a part changing in a way that is one of `kinds`."
   [event kinds]
   (and (= :data-grid/part-changed (:type event))
        (boolean (some kinds (:affects event)))))
+
+(defn param-values
+  "The texts that a `:data-grid/view-restored` event has for a name. They come
+  from a link, so they can be anything."
+  [event param-name]
+  (into []
+        (keep (fn [[k text]] (when (= param-name k) text)))
+        (:params event)))
+
+(defn column-name
+  "The database's name for a column of the config."
+  [{:keys [id column]}]
+  (or column id))
+
+(defn html-id?
+  "True if a keyword can be a part of HTML, of CSS selectors and of links as it
+  is."
+  [id]
+  (and (simple-keyword? id)
+       (some? (re-matches #"[A-Za-z][A-Za-z0-9_-]*" (name id)))))
+
+(defn find-column
+  [{:keys [columns]} column-id]
+  (first (filter #(= column-id (:id %)) columns)))
+
+(defn add-condition
+  "Add a HoneySQL condition to a query. Without one, return the query as it is."
+  [query condition]
+  (cond-> query
+    condition (update :where #(if % [:and % condition] condition))))
 
 (defn send-ops
   "Ask the browser to apply DOM ops."
@@ -36,6 +74,11 @@
   "Match a class within one grid."
   [grid-id class]
   (str "[data-grid-id=\"" (name grid-id) "\"] ." class))
+
+(defn column-class
+  "Match a class within one column, for use as the class in the functions below."
+  [class column-id]
+  (str class "[data-column=\"" (name column-id) "\"]"))
 
 (defn set-property
   [grid-id class property value]
@@ -54,7 +97,7 @@
 (defn message
   "The value of an element's `pavlov-send` attribute: the event it sends to the
   server. If the element is an input, the browser adds what is in it, as
-  `:value`."
+  `:value`. For a click with the Shift key, it adds `:shift?`."
   [event]
   (pr-str event))
 

@@ -2,7 +2,10 @@
   "Try every order in which clicks and answers can come."
   (:require [clojure.test :refer [deftest is]]
             [pavlov-data-grid.features.counting :as counting]
+            [pavlov-data-grid.features.filtering :as filtering]
             [pavlov-data-grid.features.paging :as paging]
+            [pavlov-data-grid.features.resume :as resume]
+            [pavlov-data-grid.features.sorting :as sorting]
             [pavlov-data-grid.grid :as grid]
             [pavlov-data-grid.view :as view]
             [tech.thomascothran.pavlov.bprogram :as bp]
@@ -75,6 +78,7 @@
 (def ^:private outside-events
   #{:pavlov.web.server/connected
     :data-grid/search-clicked :data-grid/page-requested :data-grid/retry-requested
+    :data-grid/filter-changed :data-grid/sort-clicked :data-grid/resume-requested
     :data-grid/rows-loaded :data-grid/count-loaded :data-grid/query-failed})
 
 (defn- make-one-query-bthread
@@ -136,3 +140,77 @@
 
 (deftest late-answers-and-several-parts
   (is (nil? (check))))
+
+(defn- make-nothing-before-the-view-bthread
+  "No query may come before the view, and the first one must be for all of it."
+  []
+  (b/scenario
+   [{:wait-where {:data-grid/query-requested {:purpose :rows}}}
+    (fn [{{:keys [parts]} :event}]
+      {:bid (if (= {:filters {:name [:contains "x"]}
+                    :sort [[:id :desc]]
+                    :page {:number 3 :size 50}}
+                   parts)
+              {:wait-on #{::never}}
+              {:request #{{:type ::not-the-view :parts parts
+                           :invariant-violated true}}})})]))
+
+(defn- make-confirmed-view-bthread
+  "The browser must hear only of whole views: the one that it asked for with a
+  change, and not one in which only some features have reacted."
+  []
+  (b/step
+   (fn [parts event]
+     (let [parts (cond-> (or parts {})
+                   (:part event) (assoc (:part event) (:params event)))
+           confirmed (get-in event [:event :params])]
+       [parts
+        (cond-> {:wait-on #{:pavlov.web.server/send-event}
+                 :wait-where {:data-grid/part-changed {:grid/id :g}}}
+          (and confirmed
+               (not= (set confirmed) (set (mapcat val parts))))
+          (assoc :request #{{:type ::part-of-a-view :invariant-violated true}})
+
+          ;; A filter leads to the first page, so these are never together after
+          ;; the filter has changed.
+          (and (some #{["filter.name.contains" "y"]} confirmed)
+               (some #{["page" "3"]} confirmed))
+          (assoc :request #{{:type ::old-page :invariant-violated true}}))]))))
+
+(defn- check-restoring
+  []
+  (check/check
+   {:bthreads
+    (#'grid/make-bthreads :g {:config {:columns [{:id :id :type :integer :sort? true}
+                                                 {:id :name :type :text
+                                                  :filter #{:contains}}]
+                                       :sort []
+                                       :page-size 50
+                                       :page-sizes []}
+                              :features [resume/feature sorting/feature
+                                         filtering/feature paging/feature]})
+    :environment-bthreads
+    {:answers (make-answers-bthread)
+     :end {:request #{{:type :end :terminal true}} :priority ##-Inf}
+     :browser (from-outside
+               (b/scenario
+                [{:request #{{:type :pavlov.web.server/connected}}}
+                 {:request #{{:type :data-grid/resume-requested
+                              :grid/id :g
+                              :params [["filter.name.contains" "x"]
+                                       ["sort" "id.desc"]
+                                       ["page" "3"]]}}}
+                 {:request #{{:type :data-grid/filter-changed
+                              :grid/id :g :column :name :field :from :value "y"}}}
+                 {:request #{{:type :data-grid/sort-clicked :grid/id :g :column :id}}}]))}
+    :safety-bthreads
+    {:the-view-first (make-nothing-before-the-view-bthread)
+     :whole-views (make-confirmed-view-bthread)
+     :no-old-rows (make-no-old-rows-bthread)
+     :one-query (make-one-query-bthread)
+     :never-stuck (make-never-stuck-bthread)}
+    :possible #{:data-grid/page-shown}
+    :max-nodes 200000}))
+
+(deftest a-view-is-restored-as-a-whole
+  (is (nil? (check-restoring))))

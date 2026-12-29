@@ -4,12 +4,17 @@
             [pavlov-data-grid.grid :as grid]))
 
 (def ^:private columns
-  [{:id :node :label "Node"}
-   {:id :region :label "Region"}
-   {:id :status :label "Status"}
-   {:id :latency :column :latency_ms :label "Latency (ms)" :class "is-number"}
-   {:id :packets :label "Packets" :class "is-number"}
-   {:id :seen-at :column :seen_at :label "Last seen"}])
+  [{:id :node :label "Node" :sort? true :filter #{:contains :=}}
+   {:id :region :label "Region" :sort? true :filter #{:in}
+    :options ["us-east" "us-west" "eu-north" "eu-central" "ap-south" "ap-east"]}
+   {:id :status :label "Status" :sort? true :filter #{:=}
+    :options ["nominal" "degraded" "critical"]}
+   {:id :latency :column :latency_ms :label "Latency (ms)" :class "is-number"
+    :sort? true :filter #{:between :> :<}}
+   {:id :packets :label "Packets" :class "is-number"
+    :sort? true :filter #{:between :> :< :=}}
+   {:id :seen-at :column :seen_at :label "Last seen"
+    :sort? true :filter #{:> :< :between}}])
 
 (def telemetry
   {:label "Telemetry"
@@ -21,7 +26,10 @@
   {:label "Critical nodes"
    :source {:sql ["select * from telemetry where status = ?" "critical"]}
    :row-key [:id]
-   :columns columns})
+   :sort [[:latency :desc]]
+   ;; The source has only one status.
+   :columns (mapv #(if (= :status (:id %)) (dissoc % :sort? :filter :options) %)
+                  columns)})
 
 (def page
   "The demo's page. The first use creates the data."
@@ -41,7 +49,10 @@
     [:link {:rel "stylesheet" :href "/css/data-grid.css"}]
     [:link {:rel "stylesheet" :href "/css/demo.css"}]]
    [:body
-    [:h1 "Network telemetry"]
+    [:header
+     [:h1 "Network telemetry"]
+     [:p "A million made-up rows in DuckDB. Click a heading to sort, and Shift-click"
+      " to sort by several. The address keeps the view, so you can share it."]]
     [:h2 "All nodes"]
     (grid/shell @page :telemetry)
     [:h2 "Critical nodes"]

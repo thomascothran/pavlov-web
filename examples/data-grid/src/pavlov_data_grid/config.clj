@@ -4,7 +4,7 @@
             [malli.core :as m]
             [malli.error :as me]
             [malli.transform :as mt]
-            [pavlov-data-grid.sql :as sql]))
+            [pavlov-data-grid.view :as view]))
 
 (def ^:private source-schema
   [:or
@@ -14,7 +14,8 @@
     [:sql [:cat :string [:* :any]]]]])
 
 (def ^:private column-entries
-  [[:id simple-keyword?]
+  [[:id [:and simple-keyword?
+         [:fn {:error/message "should have only letters, digits, - and _"} view/html-id?]]]
    [:label :string]
    [:column {:optional true} :keyword]
    [:class {:optional true} :string]])
@@ -53,13 +54,15 @@
                               {:column column-name}))))]
     (run! type-of row-key)
     (assoc config :columns
-           (mapv #(assoc % :type (type-of (sql/column-name %))) columns))))
+           (mapv #(assoc % :type (type-of (view/column-name %))) columns))))
 
 (defn prepare
   "Return `config` with its defaults, and with a `:type` for each column. Throw if
   something in it is wrong, so that a mistake is found when the app starts.
 
-  `find-types` takes the config and returns a map of column name to type."
+  `find-types` takes the config and returns a map of column name to type. A
+  feature's `:check` takes the config with the types, and returns what is wrong
+  with it, or nil."
   [config features find-types]
   (let [schema (schema features)
         config (m/decode schema config
@@ -70,4 +73,9 @@
         (throw (ex-info (str "The config of the grid " (pr-str (:label config))
                              " is not valid: " (pr-str errors))
                         {:errors errors}))))
-    (add-column-types config (find-types config))))
+    (let [config (add-column-types config (find-types config))]
+      (when-let [problem (some #(% config) (keep :check features))]
+        (throw (ex-info (str "The config of the grid " (pr-str (:label config))
+                             " is not valid: " problem)
+                        {:problem problem})))
+      config)))

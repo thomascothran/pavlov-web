@@ -43,7 +43,7 @@
 
 (defn- make-counting-bthread
   "Count the rows for the first query, and for the next query after each change
-  in which rows match. The query has the parts to count with, so this needs to
+  in which rows match, or a restored view. The query has the parts to count with, so this needs to
   know nothing of other features."
   [grid-id]
   (b/step
@@ -51,11 +51,13 @@
      (let [{:keys [stale? request-id] :as state}
            (cond-> (or state {:stale? true :request-id 1})
              (or (view/affects? event #{:rows})
-                 (= :data-grid/retry-requested (:type event)))
+                 (contains? #{:data-grid/retry-requested :data-grid/view-restored}
+                            (:type event)))
              (assoc :stale? true))
            waiting {:wait-where
                     {:data-grid/part-changed {:grid/id grid-id}
                      :data-grid/retry-requested {:grid/id grid-id}
+                     :data-grid/view-restored {:grid/id grid-id}
                      :data-grid/query-requested {:grid/id grid-id
                                                  :purpose :rows}}}]
        (if (and stale? (= :data-grid/query-requested (:type event)))

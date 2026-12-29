@@ -1,10 +1,10 @@
 # Data Grid Plan
 
-Status: phases 0 and 1 are done, and phase 2 is next. See [Phases](#phases).
+Status: phases 0 to 2 are done, and phase 3 is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
-`paging` and `counting`, and the browser's `forward-events`. After a lost
-connection the grid starts again on page 1, until `resume` in phase 2.
+`resume`, `conditions`, `sorting`, `filtering`, `counting` and `paging`, and the
+browser's `forward-events`, `resume` and `address`.
 
 ## Goal
 
@@ -45,6 +45,8 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 | Grids on a page | Any number, from phase 0. They may be linked, as in a master and detail view |
 | Page refresh | Sort, filters, grouping, page and columns are kept in the URL |
 | Custom cells | A render function for a column, returning Hiccup |
+| Where filters go | A row of controls under the headings, always in view |
+| Empty values in a sort | Last, in either direction |
 
 ## Config
 
@@ -57,7 +59,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
    :row-key [:id]
    :columns [{:id :id       :label "Node"    :sort? true  :filter #{:=}}
              {:id :region   :label "Region"  :sort? true  :group? true
-              :filter #{:= :in} :options ["east" "west" "north"]}
+              :filter #{:in} :options ["east" "west" "north"]}
              {:id :latency  :label "Latency" :sort? true
               :filter #{:between :> :<} :aggregates #{:avg :max}
               :format :decimal :class "is-latency"}
@@ -77,7 +79,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 (def telemetry-grid
   (grid/make-grid telemetry
     {:datasource ds
-     :dialect    :postgres
+     :dialect    {...}                      ; only for other databases
      :scope      (fn [request] [:= :tenant_id (get-in request [:session :tenant])])
      :cells      {:region {:render (fn [{:keys [value row]}]
                                      [:a.badge {:href (str "/regions/" value)} value])}}}))
@@ -88,10 +90,11 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
      :bthreads (fn [request] {...})}))
 ```
 
-The keys that work now are `:label`, `:source`, `:row-key`, `:page-size`,
+The keys that work now are `:label`, `:source`, `:row-key`, `:sort`, `:page-size`,
 `:page-sizes`, `:count` and `:timeout-seconds`, and for a column `:id`, `:label`,
-`:column` and `:class`. Each feature brings its own keys, and a key that no feature
-knows is an error. Of the options, `:datasource`, `:scope` and `:features` work now.
+`:column`, `:class`, `:sort?`, `:filter` and `:options`. Each feature brings its own
+keys, and a key that no feature knows is an error. Of the options, only `:cells`
+does not work yet.
 
 - **The config is plain EDN.** The datasource and functions go in the second
   argument, so a config can live in a file.
@@ -103,6 +106,19 @@ knows is an error. Of the options, `:datasource`, `:scope` and `:features` work 
   A column that does not exist, or an operator that does not suit its type, fails
   at startup with a message naming the column. A Malli schema checks the config
   itself.
+- **The filters that a type can have:**
+
+  | Type | Filters |
+  | --- | --- |
+  | Whole or decimal number | `:=`, `:>`, `:>=`, `:<`, `:<=`, `:between`, `:in` |
+  | Text | `:contains`, `:=`, `:in` |
+  | Date | As for numbers, without `:in` |
+  | Date and time | As for dates, without `:=`, which would find next to nothing |
+  | Yes or no | `:=` |
+  | Anything else, such as an enum or a UUID | As for text, by its text |
+
+  `:in` needs `:options`, which are the choices. A column with options has only `:in`,
+  for several, or `:=`, for one.
 - **`:datasource` must not be a single connection**, because queries run at the
   same time.
 - **`:scope`** adds a condition to every query of a connection, including counts,
@@ -166,8 +182,9 @@ bthreads. Neither grid knows of the other:
                                :none)}}))])))
 ```
 
-A `conditions` feature owns these. The value `:none` shows an empty grid without a
-query, for when nothing is selected. Clients may not send `condition-set`.
+The `conditions` feature owns these. The value `:none` shows an empty grid, for when
+nothing is selected. Its query has a false condition, which costs the database next
+to nothing. Clients may not send `condition-set`.
 
 ### Modules
 
@@ -186,7 +203,7 @@ client events it accepts, its part of the SQL, and its region of the page.
 | `columns` | Order, visibility, widths | Nothing |
 | `selection` | Selected keys | New rows, to mark those selected |
 | `export` | Download links | The latest query |
-| `resume` | Restoring a view after a reconnect or from the URL | Any part changing |
+| `resume` | Restoring a view after a reconnect or from the URL | Any part changing, to tell the browser |
 
 Three core bthreads belong to no feature:
 
@@ -201,9 +218,12 @@ On the server a feature is a plain map, and a grid is a vector of them:
 (def feature
   {:id            :sorting
    :config        {:grid [...] :column [...]} ; Malli entries for its config keys
+   :check         check              ; config with column types -> what is wrong, or nil
    :client-events client-events      ; config -> {event-type Malli entries}
    :bthreads      make-bthreads      ; grid ID, config -> {name bthread}
-   :sql           {:sort add-sort}   ; part -> (fn [query value config])
+   :sql           {:sort add-order}  ; part -> (fn [query value config])
+   :heading       heading            ; grid ID, column, label -> Hiccup for the label
+   :header-cell   header-cell        ; grid ID, column -> Hiccup for a row below the labels
    :controls      controls})         ; grid ID, config -> Hiccup for the footer
 
 (make-grid config {:datasource ds
@@ -249,7 +269,8 @@ Every feature announces its state in the same form:
 
 `:affects` says what kind of change it is: `:rows` (which rows match, or how they
 are grouped), `:order`, `:columns` or `:page`. Others react to the kind, not to a
-feature's name. So a new search feature resets the page and the count without
+feature's name. A part that a link may have also carries `:params`, which are its
+names and texts for the address. So a new search feature resets the page and the count without
 edits to either, and hiding a column does neither.
 
 `query` keeps the latest value of each part without knowing what any means. The
@@ -314,7 +335,7 @@ this too.
 | `pavlov_data_grid/core.cljc` | The `query`, `rows` and `notices` bthreads |
 | `pavlov_data_grid/features/*.cljc` | One file for each feature in the table |
 | `pavlov_data_grid/grid.clj` | Merges features and config into a grid |
-| `pavlov_data_grid/sql.clj` | Runs the features' SQL functions, with the dialect map from phase 2 on |
+| `pavlov_data_grid/sql.clj` | Runs the features' SQL functions, and has the dialect map |
 | `pavlov_data_grid/db.clj` | Runs, times out and cancels queries |
 | `pavlov_data_grid/html.clj` | Chassis markup for the shell, headers and rows |
 | `pavlov_data_grid/export.clj` | CSV streaming |
@@ -340,8 +361,8 @@ and change them with DOM ops. So neither depends on Chassis.
 | `active-cell` | Arrow keys must move focus at once, and focus must survive a new page |
 | `connection-status` | The server cannot report its own absence |
 | `forward-events` | Sends the grid's events to the server, once each |
-| `resume` | After a reconnect, sends back the last view the server confirmed |
-| `url` | Only the browser has the address bar. Keeps the confirmed view there |
+| `resume` | Begins each connection with the last view the server confirmed |
+| `address` | Only the browser has the address bar. Keeps the confirmed view there |
 
 They follow the same coupling rules. Everything else is forwarded to the server.
 
@@ -354,7 +375,7 @@ extend. The markup holds the event instead, as the server wrote it:
 ```
 
 The browser sends that text as it is, with what is in the element if it is an
-input. The server reads it and checks it against the feature's schema, like
+input, and whether the Shift key was down. The server reads it and checks it against the feature's schema, like
 anything else from a browser.
 
 ### Events
@@ -367,25 +388,27 @@ anything else from a browser.
 - Inside the server: `part-changed`, `condition-set`, `query-requested`,
   `rows-loaded`, `count-loaded`, `query-failed`, `page-failed`, `total-changed`,
   `view-restored`, `header-shown`, `page-shown`, `selection-changed`.
-- Server to client, besides DOM ops: `page-shown`, `view-confirmed`.
+- Server to client, besides DOM ops: `view-confirmed`.
+- Inside the browser: `address-opened`, `address-changed`.
 
-All are in the `:data-grid/` namespace and carry `:grid/id`.
+All carry `:grid/id`, apart from the last two. They are in the `:data-grid/`
+namespace, or in `:data-grid.client/` if they happen in the browser.
 
 Rows, counts and the rows of a group are all loaded with `query-requested`, which
-names its `:purpose`. After a reconnect, `resume` announces the saved parts as
-`view-restored`, and each feature takes back its own. Those announcements have an
-empty `:affects`, so that restoring the filters does not lose the page. The rows
-and the count are requested again anyway.
+names its `:purpose`. The browser begins each connection with `resume-requested`,
+which `resume` passes on as `view-restored`, and each feature takes back its own part.
+Those announcements have an empty `:affects`, so that restoring the filters does not
+lose the page. The rows and the count are requested again anyway.
 
 `selection-changed` contains the row keys as database values. It is the hook for
 the host app.
 
 ## The view in the URL
 
-The view is kept in the URL's fragment, one entry for each grid:
+The view is kept in the URL's fragment, as names and texts that a person can read:
 
 ```text
-/orders#orders=...&order-lines=...
+/orders#orders.filter.total.gt=100&orders.page=3&orders.sort=total.desc&order-lines.size=100
 ```
 
 - **A fragment, not a query string**, because browsers do not send fragments to
@@ -394,17 +417,22 @@ The view is kept in the URL's fragment, one entry for each grid:
 - It holds sort, filters, grouping and focus, page, page size, and column order
   and visibility. It leaves out selection, open groups, widths and conditions set
   by the host.
-- The server sends `view-confirmed` after each change. The `url` bthread requests
+- What a grid shows by default is not in it.
+- The server sends `view-confirmed` after each change. The `address` bthread requests
   the new address, and a subscriber calls `history.replaceState`. Back therefore
   leaves the page, and does not undo filters one at a time.
 - On load, `resume` sends the fragment as `resume-requested`, the same event as
   after a reconnect. The grid makes one query, not one for the default view and
-  one for the restored view.
-- A link is client input. It is parsed like any other event. A part that is no
+  one for the restored view: on the server, `resume` blocks the grid's queries until
+  the view is there. This is safe, unlike blocking clicks, because the grid itself
+  requests its queries, with the latest parts each time.
+- Opening another link to the same page changes the view, and does not load the
+  page again.
+- A link is client input. Each feature checks its own names and texts. What is no
   longer valid, such as a filter on a removed column, is left out, and the rest
-  still applies.
-- `:url? false` turns this off for a page that uses the fragment for its own
-  routes.
+  still applies. A page past the end becomes the last one.
+- `:address? false` turns this off for a page that uses the fragment for its own
+  routes. The view then still lasts through a lost connection.
 
 ## Custom cells
 
@@ -470,7 +498,8 @@ any type or width never go through the browser.
 - Identifiers come from the config, looked up by column ID. An unknown ID is
   rejected by the event schema, and the SQL compiler throws if it sees one.
 - Values are parsed to the column's type and sent as parameters. Bad input shows
-  an error on that filter and runs no query.
+  an error on that filter and runs no query. The rows, and the link, keep the
+  last filter that was right.
 - `%` and `_` in a "contains" filter are escaped.
 - Chassis escapes cell contents. Tests include markup in data and in labels.
 - Database error messages are logged. The browser gets a general one.
@@ -502,6 +531,9 @@ What follows from that:
   `:count :none`, the grid fetches one extra row to know if there is a next page.
 - **Values must have the right type.** PostgreSQL refuses to compare an integer
   column with a string, while DuckDB accepts it. DuckDB alone would hide this.
+- **PostgreSQL's driver calls an enum a text**, but the database refuses to compare
+  the two. So only the types that are known to be texts count as such. Any other is
+  cast to a text for a filter, which cannot use an ordinary index.
 - **Column metadata needs no rows.** A query with a false condition gives it on
   both.
 - **Aggregates need aliases**, because the default names differ.
@@ -512,9 +544,8 @@ table and a view take the same path.
 ### Other databases
 
 next.jdbc connects to many databases, but SQL differs between them: quoting,
-`nulls last`, `limit`, and the text type used in casts. These go in one small
-dialect map, and a project can pass its own. Nothing has needed it yet. Sorting
-will, in phase 2. **We will claim support only for DuckDB and PostgreSQL**, which
+`nulls last`, `ilike`, and the text type used in casts. These are in one small
+dialect map, `default-dialect` in `sql.clj`, and a project can pass its own. **We will claim support only for DuckDB and PostgreSQL**, which
 the tests run. MySQL and SQLite should need a dialect entry. SQL Server and Oracle also need different paging.
 
 ## Grouping
@@ -646,8 +677,8 @@ cells. It proves that nothing depends on the telemetry table.
   events. A feature that cannot be tested this way is too coupled.
 - **Any combination:** the grid works with each feature left out in turn.
 - **Generated views:** for random valid view states, walking through the pages
-  returns every matching row exactly once. So far this covers page sizes, and
-  phase 2 adds sort and filters.
+  returns every matching row exactly once, in the order worked out without a
+  database. The views are given as links, so this also tests those.
 - **Bad clients:** unknown columns, forbidden operators, wrong types, SQL in
   values, and old page numbers.
 - **Several grids:** two copies of one grid on a page do not affect each other.
@@ -674,10 +705,12 @@ Each ends with something that runs, with all suites passing.
       map, with `paging` and `counting` as the first features. The first events from the browser,
       so also `forward-events` and their parser. The coupling test exists, and
       gains the rule that features do not require each other.
-- [ ] **2. Sorting and filtering.** Including sorting by several columns, and the
+- [x] **2. Sorting and filtering.** Including sorting by several columns, and the
       dialect map. The view in the URL, with `resume`. The `conditions` feature, and
       the `:bthreads` of `make-page` that use it.
-- [ ] **3. Look.** Cyber and Paper themes, loading, empty and error states.
+- [ ] **3. Look.** Cyber and Paper themes, empty and error states. The stylesheet
+      from phase 2 already has the colors, the line that runs while loading, and the
+      marks for sorting and filters.
       Custom cells.
 - [ ] **4. Grouping.** Group bar, aggregates, open groups with pagers, focus.
 - [ ] **5. Browser bthreads.** Column resize, reorder and hide. Active cell.
@@ -687,8 +720,8 @@ Each ends with something that runs, with all suites passing.
       grid in another project.
 
 The model for late results, for several parts changing at once, and for a grid that
-never stops loading was written in phase 1. It was seen to fail when each of those
-rules was broken on purpose.
+never stops loading was written in phase 1, and the one for restoring a view in
+phase 2. Each was seen to fail when its rules were broken on purpose.
 
 ## Later
 
