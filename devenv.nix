@@ -53,6 +53,14 @@ in
   # https://devenv.sh/processes/
   # nREPL 9908, web app 5080, shadow-cljs UI 9640.
   processes.clj.exec = "clj -A:dev:test -X dev/go!";
+  # Builds the Squint bundle, which /data-grid and the -squint pages load, and
+  # builds it again when a source file changes. `vite build --watch` would not see
+  # those changes, and would stop the browser tests from building.
+  processes.squint.exec = ''
+    cd "$DEVENV_ROOT/examples/web"
+    exec node --watch-path=src --watch-path=../../modules/pavlov-web/src \
+      --watch-preserve-output node_modules/vite/bin/vite.js build
+  '';
 
   # https://devenv.sh/services/
   # services.postgres.enable = true;

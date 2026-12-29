@@ -19,10 +19,12 @@ repository. Development and Squint builds read Pavlov core from
 
 ```bash
 npm ci
+(cd examples/web && npm ci)
 devenv up
 ```
 
-`devenv up` runs `clj -A:dev:test -X dev/go!`, which starts:
+`devenv up` runs `clj -A:dev:test -X dev/go!`, and keeps the Squint bundle up to
+date as files change. It starts:
 
 | Service | Address |
 | --- | --- |

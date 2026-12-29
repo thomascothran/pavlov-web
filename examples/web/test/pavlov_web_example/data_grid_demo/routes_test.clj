@@ -19,16 +19,14 @@
                                      count(distinct status) as statuses
                               from telemetry"]))))
 
-(deftest page-has-two-empty-grids-and-its-compilers-bundle
-  (doseq [[uri bundle] {"/data-grid" "/js/main.js"
-                        "/data-grid-squint" "/js-squint/main.js"}]
-    (let [{:keys [status body]} (response-for uri)]
-      (is (= 200 status))
-      (is (= ["telemetry" "critical-nodes"]
-             (mapv second (re-seq #"data-grid-id=\"([^\"]+)\"" body))))
-      (is (str/includes? body "Last seen"))
-      (is (not (str/includes? body "SYNTH-")))
-      (is (str/includes? body bundle)))))
+(deftest page-has-two-empty-grids-and-the-squint-bundle
+  (let [{:keys [status body]} (response-for "/data-grid")]
+    (is (= 200 status))
+    (is (= ["telemetry" "critical-nodes"]
+           (mapv second (re-seq #"data-grid-id=\"([^\"]+)\"" body))))
+    (is (str/includes? body "Last seen"))
+    (is (not (str/includes? body "SYNTH-")))
+    (is (str/includes? body "/js-squint/main.js"))))
 
 (deftest stylesheets-are-served
   (doseq [uri ["/css/data-grid.css" "/css/data-grid-demo.css"]]

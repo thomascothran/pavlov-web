@@ -34,8 +34,7 @@
                 :critical-nodes (grid/make-grid critical-nodes options)}}))))
 
 (defn- document
-  [{:keys [script-src script-type]
-    :or {script-src "/js/main.js"}}]
+  []
   [:html {:lang "en"}
    [:head
     [:meta {:charset "utf-8"}]
@@ -49,9 +48,8 @@
     (grid/shell @page :telemetry)
     [:h2 "Critical nodes"]
     (grid/shell @page :critical-nodes)
-    [:script (cond-> {:src script-src}
-               script-type (assoc :type script-type))]]])
+    [:script {:src "/js-squint/main.js" :type "module"}]]])
 
 (defn render-page
-  [options]
-  (str "<!DOCTYPE html>\n" (chassis/html (document options))))
+  []
+  (str "<!DOCTYPE html>\n" (chassis/html (document))))

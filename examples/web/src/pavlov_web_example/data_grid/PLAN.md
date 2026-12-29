@@ -24,7 +24,8 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 5. Code in `data_grid/` requires nothing from the rest of the example app. The
    demo that uses it lives in `data_grid_demo/`. A test enforces this, because it
    is what makes copying the folder work.
-6. It works from both ClojureScript and Squint, like the other pages.
+6. Its browser code is compiled with Squint only. The other pages also have a
+   ClojureScript version.
 7. Each feature is a module of small bthreads. Features share events and nothing
    else. See [Modules](#modules).
 
@@ -563,7 +564,7 @@ test must check memory use there.
 | `examples/web/deps.edn` | Add next.jdbc, HoneySQL and `duckdb_jdbc`. The DuckDB jar is 81 MB. The published library does not get it |
 | `client/runtime.cljs` | Accept extra subscribers, DOM event names, translators and `:prevent-default?`. The library already supports these. The runtime does not pass them on |
 | `client/main.cljs`, `routes.clj` | Register the demo page |
-| `devenv.nix` | Add the DuckDB command line |
+| `devenv.nix` | Add the DuckDB command line, and build the Squint bundle in `devenv up` |
 | Root `deps.edn` | Add `pavlov-devtools` to `:test`, for model checks |
 | CI | Add a PostgreSQL service to the JVM job |
 
@@ -611,7 +612,7 @@ cells. It proves that nothing depends on the telemetry table.
   - a click that changes several parts causes one query
   - no more than `:max-open` groups are open
   - after a reconnect, the grid shows the last confirmed view
-- **Browser:** the main paths in Chrome, for both compilers.
+- **Browser:** the main paths in Chrome, with the Squint bundle.
 
 ## Phases
 
