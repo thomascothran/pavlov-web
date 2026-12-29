@@ -6,6 +6,8 @@
             [pavlov-data-grid.client.address :as address]
             [pavlov-data-grid.client.connection-events :as connection-events]
             [pavlov-data-grid.client.connection-status :as connection-status]
+            [pavlov-data-grid.client.copy-events :as copy-events]
+            [pavlov-data-grid.client.copy-rows :as copy-rows]
             [pavlov-data-grid.client.drag-column :as drag-column]
             [pavlov-data-grid.client.drag-events :as drag-events]
             [pavlov-data-grid.client.forward-events :as forward-events]
@@ -62,12 +64,15 @@
           :submit! submit!
           :heartbeat-interval-ms 20000})
         cells (active-cell-events/make-cells submit!)
+        clipboard (copy-events/make-clipboard submit!)
         outage (connection-events/make-outage submit!)]
     (reset! !program
             (bp/make-program!
              (cond->
               {:active-cell (active-cell/make-active-cell-bthread)
                :connection-status (connection-status/make-connection-status-bthread)
+               :copy-rows (copy-rows/make-copy-rows-bthread)
+               :copy-status (copy-rows/make-copy-status-bthread)
                :dom-op (dom/make-dom-op-bthread #(.querySelectorAll js/document %))
                :dom-event-redirect (dom/make-dom-event-redirect-bthread)
                :drag-column (drag-column/make-drag-column-bthread)
@@ -79,12 +84,14 @@
                address? (assoc :address (address/make-address-bthread grid-ids views)))
              {:subscribers {:active-cell (:move! cells)
                             :address replace-address!
+                            :clipboard (:follow! clipboard)
                             :outage (:follow! outage)}}))
     (start!)
     (let [detach! (dom/attach-dom-events!
                    {:submit! submit!
                     :translators {"click" translate-click}})
           detach-cells! ((:attach! cells))
+          detach-clipboard! ((:attach! clipboard))
           detach-drag! (drag-events/attach! submit!)
           detach-resize! (resize-events/attach! submit!)
           ;; A link to another view of this page does not load the page again.
@@ -102,6 +109,7 @@
         (.removeEventListener js/window "offline" leave-network!)
         (detach!)
         (detach-cells!)
+        (detach-clipboard!)
         (detach-drag!)
         (detach-resize!)
         ((:stop! outage))

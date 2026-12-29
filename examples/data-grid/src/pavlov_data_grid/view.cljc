@@ -170,20 +170,28 @@
   changes when a column moves.
 
   A row for a group begins with its label, which has all the room up to the first
-  aggregates. Those of the first column are beside the label."
-  [grid-id columns visible-ids]
-  (let [grid (str "[data-grid-id=\"" (name grid-id) "\"] ")
+  aggregates. Those of the first column are beside the label.
+
+  `:lead-widths` of the config are those of the cells that features put before the columns."
+  [grid-id {:keys [columns lead-widths]} visible-ids]
+  (let [lead (count lead-widths)
+        grid (str "[data-grid-id=\"" (name grid-id) "\"] ")
         rule (fn [selector declarations] (str grid selector " { " declarations " }\n"))
-        cell (fn [i] (str ".data-grid__row:not(.data-grid__group-row) > :nth-child(" (inc i) ")"))
+        cell (fn [i] (str ".data-grid__row:not(.data-grid__group-row) > :nth-child(" (+ lead i 1) ")"))
         in-column (fn [id] (str " > [data-column=\"" (name id) "\"]"))
         places (zipmap visible-ids (rest (range)))
-        placed (fn [place] (if place (str "grid-column: " place) "display: none"))
+        placed (fn [place] (if place (str "grid-column: " (+ lead place)) "display: none"))
         by-id (into {} (map (juxt :id identity)) columns)
         visible (map by-id visible-ids)
         label-span (inc (count (take-while (comp nil? :aggregates) (rest visible))))]
     (str "@layer data-grid.structure {\n"
-         (rule ".data-grid__table" (str "--dg-columns: " (str/join " " (map track visible))))
-         (rule ".data-grid__group-label" (str "grid-column: 1 / span " label-span))
+         (rule ".data-grid__table" (str "--dg-columns: " (str/join " " (concat lead-widths (map track visible)))
+                    (when (pos? lead)
+                      (str "; --dg-lead: calc(" (str/join " + " lead-widths) ")"))))
+         (str/join (for [i (range 1 (inc lead))]
+                     (rule (str ".data-grid__row > .data-grid__lead:nth-child(" i ")")
+                           (str "grid-column: " i))))
+         (rule ".data-grid__group-label" (str "grid-column: " (inc lead) " / span " label-span))
          (str/join
           (map-indexed
            (fn [i {:keys [id aggregates]}]

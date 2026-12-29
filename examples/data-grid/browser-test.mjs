@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -78,11 +81,13 @@ async function withPage(run, fragment = "") {
 
 const rows = (id) => `[data-grid-id="${id}"] .data-grid__body .data-grid__row`;
 
-// Reads a grid's rows as text.
+// Reads a grid's rows as text, without the cell that has the checkbox.
 function rowReader(page, id) {
   const read = () =>
     page.$$eval(rows(id), (rows) =>
-      rows.map((row) => Array.from(row.children, (cell) => cell.textContent)),
+      rows.map((row) =>
+        Array.from(row.querySelectorAll(":scope > :not(.data-grid__lead)"), (cell) => cell.textContent),
+      ),
     );
   const until = async (matches) => {
     for (let attempt = 0; attempt < 200; attempt += 1) {
@@ -120,7 +125,7 @@ test("two grids load over one WebSocket", () =>
       assert.equal((await page.$$(rows(id))).length, 50);
     }
     assert.equal(
-      await page.$eval(rows("telemetry"), (row) => row.firstChild.textContent),
+      await page.$eval(rows("telemetry"), (row) => row.children[1].textContent),
       "SYNTH-0000001",
     );
     assert.equal(await page.evaluate(() => window.appSockets.length), 1);
@@ -316,7 +321,7 @@ test("groups open inside each other, and a link keeps the grouping", async () =>
     const innerRows = `${openGroup} .data-grid__group-rows:not([hidden])`;
     await page.waitForSelector(`${innerRows} .data-grid__row`);
     const cells = await page.$$eval(`${innerRows} .data-grid__row`, (rows) =>
-      rows.map((row) => [row.children[1].textContent, row.children[2].textContent]),
+      rows.map((row) => [row.children[2].textContent, row.children[3].textContent]),
     );
     assert.equal(cells.length, 50);
     assert.ok(cells.every(([region, status]) => region === "ap-east" && status === "critical"));
@@ -326,7 +331,7 @@ test("groups open inside each other, and a link keeps the grouping", async () =>
     );
 
     // The next page takes the place of this one, and the keyboard stays on the button.
-    const firstNode = `${innerRows} .data-grid__cell`;
+    const firstNode = `${innerRows} .data-grid__cell:not(.data-grid__lead)`;
     const before = await text(page, firstNode);
     await page.focus(`${innerRows} .data-grid__group-next`);
     await page.keyboard.press("Enter");
@@ -353,7 +358,7 @@ test("groups open inside each other, and a link keeps the grouping", async () =>
       second,
     );
     const latencies = await page.$$eval(`${innerRows} .data-grid__row`, (rows) =>
-      rows.map((row) => parseFloat(row.children[3].textContent)),
+      rows.map((row) => parseFloat(row.children[4].textContent)),
     );
     assert.equal(latencies.length, 50);
     assert.deepEqual(latencies, latencies.toSorted((a, b) => a - b));
@@ -433,7 +438,7 @@ test("a group in focus is the whole grid, and a link leads there", async () => {
     await total(page, "^[0-9,]+ rows$");
     await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
     const cells = await page.$$eval(rows("telemetry"), (rows) =>
-      rows.map((row) => `${row.children[1].textContent} ${row.children[2].textContent}`),
+      rows.map((row) => `${row.children[2].textContent} ${row.children[3].textContent}`),
     );
     assert.deepEqual([...new Set(cells)], ["ap-east critical"]);
     await page.click(`${grid}.data-grid__crumb[data-place="1"]`);
@@ -547,6 +552,7 @@ test("columns move, hide and change width without new rows", () =>
       page.evaluate((grid) => {
         const cells = (row) =>
           Array.from(document.querySelector(grid + row).children)
+            .slice(1) // the checkboxes
             .map((cell, index) => [index, cell.getBoundingClientRect()])
             .filter(([, box]) => box.width > 0)
             .sort(([, a], [, b]) => a.left - b.left)
@@ -555,7 +561,7 @@ test("columns move, hide and change width without new rows", () =>
         const names = Array.from(
           document.querySelector(grid + ".data-grid__header .data-grid__row").children,
           (heading) => heading.dataset.column,
-        );
+        ).slice(1);
         return {
           names: headings.map(([index]) => names[index]),
           widths: headings.map(([, , width]) => width),
@@ -689,13 +695,14 @@ test("columns move, hide and change width without new rows", () =>
 test("the keyboard goes from cell to cell, and stays in the grid when rows change", () =>
   withPage(async (page) => {
     const grid = '[data-grid-id="telemetry"] ';
-    // Where the focus is: the row and column of its cell, and the kind of element.
+    // Where the focus is: the row and column of its cell, and the kind of element. The
+    // checkboxes are column 0.
     const place = () =>
       page.evaluate(() => {
         const element = document.activeElement;
         const cell = element.closest('[role="gridcell"], [role="columnheader"]');
         const row = cell?.closest('[role="row"]').getAttribute("aria-rowindex");
-        return `${row} ${cell?.getAttribute("aria-colindex")} ${element.localName}`;
+        return `${row} ${cell ? cell.ariaColIndex - 1 : null} ${element.localName}`;
       });
     const until = async (expected) => {
       let now;
@@ -716,7 +723,8 @@ test("the keyboard goes from cell to cell, and stays in the grid when rows chang
 
     // The Tab key stops at one cell and its controls, and then goes on to the footer.
     await page.focus(`${grid}.data-grid__add-group`);
-    await press("Tab", "1 1 button");
+    await press("Tab", "1 0 input");
+    await press("ArrowRight", "1 1 button");
     await press("Tab", "1 1 button");
     await page.keyboard.press("Tab");
     assert.ok(await page.$(`${grid}.data-grid__footer :focus`));
@@ -744,7 +752,8 @@ test("the keyboard goes from cell to cell, and stays in the grid when rows chang
     await press("Escape", "2 5 div");
     await press("ArrowDown", "3 5 div");
     await press("End", "3 6 div");
-    await press("Home", "3 1 div");
+    await press("Home", "3 0 input");
+    await press("ArrowRight", "3 1 div");
     await press("ArrowRight", "3 2 button");
 
     // Another page has other rows. The numbers of the rows go on.
@@ -781,23 +790,23 @@ test("the keyboard goes from cell to cell, and stays in the grid when rows chang
     await page.waitForSelector(`${grid}.data-grid__body [aria-rowindex="53"]`);
     assert.ok(await page.$(`${grid}.data-grid__next-page:focus`));
     // But the grid still has its one stop, in the new rows.
-    await page.waitForSelector(`${grid}[aria-rowindex="81"] > [aria-colindex="6"][tabindex="0"]`);
+    await page.waitForSelector(`${grid}[aria-rowindex="81"] > [aria-colindex="7"][tabindex="0"]`);
     assert.equal(
       await page.$$eval(`${grid}.data-grid__table [tabindex="0"]`, (stops) => stops.length),
       1,
     );
 
     // Nor to someone who has clicked beside the grid.
-    await page.click(`${grid}[aria-rowindex="54"] > [aria-colindex="4"]`);
+    await page.click(`${grid}[aria-rowindex="54"] > [aria-colindex="5"]`);
     await until("54 4 div");
     await page.click("h1");
     await page.evaluate(() => (location.hash = "#telemetry.page=3"));
     await page.waitForSelector(`${grid}.data-grid__body [aria-rowindex="104"]`);
     await sleep(100);
-    assert.equal(await place(), "undefined undefined body");
+    assert.equal(await place(), "undefined null body");
 
     // Without rows, the headings have it.
-    await page.focus(`${grid}[aria-rowindex="104"] > [aria-colindex="4"]`);
+    await page.focus(`${grid}[aria-rowindex="104"] > [aria-colindex="5"]`);
     await page.evaluate(() => (location.hash = "#telemetry.filter.node.contains=nothing"));
     await until("1 4 button");
   }));
@@ -830,34 +839,217 @@ test("the keyboard opens groups, and goes through what is in them", () =>
     // Enter opens the group from any cell of its row.
     await page.keyboard.press("Enter");
     await page.waitForSelector(grid + row(1));
-    await press("ArrowDown", `${row(1)}> [aria-colindex="5"]`);
-    await press("ArrowDown", `${row(2)}> [aria-colindex="5"]`);
+    await press("ArrowDown", `${row(1)}> [aria-colindex="6"]`);
+    await press("ArrowDown", `${row(2)}> [aria-colindex="6"]`);
     // The group has no cell in the column of the status. The way back leads there.
-    await press("ArrowUp", `${row(1)}> [aria-colindex="5"]`);
-    for (const column of [4, 3]) {
+    await press("ArrowUp", `${row(1)}> [aria-colindex="6"]`);
+    for (const column of [5, 4]) {
       await press("ArrowLeft", `${row(1)}> [aria-colindex="${column}"]`);
     }
     await press("ArrowUp", label);
-    await press("ArrowDown", `${row(1)}> [aria-colindex="3"]`);
-    for (const column of [4, 5]) {
+    await press("ArrowDown", `${row(1)}> [aria-colindex="4"]`);
+    for (const column of [5, 6]) {
       await press("ArrowRight", `${row(1)}> [aria-colindex="${column}"]`);
     }
-    await press("ArrowDown", `${row(2)}> [aria-colindex="5"]`);
-    const cell = `${grid}${row(1)}> :first-child`;
+    await press("ArrowDown", `${row(2)}> [aria-colindex="6"]`);
+    const cell = `${grid}${row(1)}> :nth-child(2)`;
     const before = await page.$eval(cell, (e) => e.textContent);
 
     // The keys for pages are those of the group.
-    await press("PageDown", `${row(1)}> [aria-colindex="5"]`);
+    await press("PageDown", `${row(1)}> [aria-colindex="6"]`);
     assert.notEqual(await page.$eval(cell, (e) => e.textContent), before);
     assert.match(
       await page.$eval(`${grid}.data-grid__group-status:not(:empty)`, (e) => e.textContent),
       /^51–100 of /,
     );
     // When the group closes, its own row has the active cell.
-    await press("ArrowDown", `${row(2)}> [aria-colindex="5"]`);
+    await press("ArrowDown", `${row(2)}> [aria-colindex="6"]`);
     await page.$eval(grid + label, (toggle) => toggle.click());
     await focused('.data-grid__body > .data-grid__group-row:first-child > [data-column="packets"]');
   }, "#telemetry.group=region"));
+
+test("rows are selected with the mouse and the keyboard, and copied", () =>
+  withPage(async (page) => {
+    const grid = '[data-grid-id="telemetry"] ';
+    // Only the test reads the clipboard.
+    await page.browserContext().overridePermissions(baseUrl, [
+      "clipboard-read",
+      "clipboard-sanitized-write",
+    ]);
+    const until = async (read, expected) => {
+      let now;
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        now = await read();
+        if (JSON.stringify(now) === JSON.stringify(expected)) return;
+        await sleep(25);
+      }
+      assert.deepEqual(now, expected);
+    };
+    // The nodes that show as selected, whose checkboxes must agree.
+    const selected = () =>
+      page.$$eval(rows("telemetry"), (rows) =>
+        rows
+          .filter((row) => {
+            const { checked } = row.querySelector(".data-grid__select-row");
+            if (checked !== (row.ariaSelected === "true")) throw new Error("They differ");
+            return checked;
+          })
+          .map((row) => Number(row.children[1].textContent.slice(6))),
+      ).catch((error) => error.message);
+    const bar = () =>
+      page.$eval(`${grid}.data-grid__selection`, (bar) =>
+        bar.checkVisibility() ? bar.firstChild.textContent : null,
+      );
+    const all = () =>
+      page.$eval(`${grid}.data-grid__select-page`, (box) =>
+        box.indeterminate ? "some" : box.checked,
+      );
+    const said = () => page.$eval(`${grid}.data-grid__copy-status`, (e) => e.textContent);
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    const box = (row) => `${rows("telemetry")}:nth-child(${row}) .data-grid__select-row`;
+    const pressWith = async (modifier, key) => {
+      await page.keyboard.down(modifier);
+      await page.keyboard.press(key);
+      await page.keyboard.up(modifier);
+    };
+
+    await page.waitForSelector(box(1));
+    assert.equal(await bar(), null);
+    // A cell needs no selection.
+    await page.click(`${rows("telemetry")}:nth-child(2) > :nth-child(6)`);
+    await pressWith("Control", "c");
+    await until(said, "Copied the cell");
+    assert.equal(await clipboard(), "28,834");
+
+    await page.click(box(2));
+    await until(selected, [2]);
+    await until(all, "some");
+    await page.keyboard.down("Shift");
+    await page.click(box(4));
+    await page.keyboard.up("Shift");
+    await until(selected, [2, 3, 4]);
+    await until(bar, "3 selected");
+
+    // The space bar does the same from any cell of a row, and leaves the table where it is.
+    await page.click(`${rows("telemetry")}:nth-child(3) > :nth-child(2)`);
+    await page.keyboard.press("Space");
+    await until(selected, [2, 4]);
+    for (const row of [4, 5, 6]) {
+      await page.keyboard.press("ArrowDown");
+      await page.waitForSelector(`${rows("telemetry")}:nth-child(${row}) > :nth-child(2):focus`);
+    }
+    await pressWith("Shift", "Space");
+    await until(selected, [2]);
+    await page.keyboard.press("Home");
+    await page.waitForSelector(`${box(6)}:focus`);
+    await page.keyboard.press("Space");
+    await until(selected, [2, 6]);
+    assert.equal(await page.$eval(`${grid}.data-grid__table`, (table) => table.scrollTop), 0);
+
+    // The other page has none, and this one still has its own after it.
+    await page.click(`${grid}.data-grid__next-page`);
+    await page.waitForSelector(`${grid}.data-grid__body [aria-rowindex="53"]`);
+    await until(all, false);
+    assert.deepEqual(await selected(), []);
+    await page.click(box(1));
+    await until(bar, "3 selected");
+    await page.focus(box(1));
+    await pressWith("Control", "c");
+    await until(said, "Copied 3 rows");
+    assert.deepEqual(
+      (await clipboard()).split("\r\n").map((line) => line.split("\t")[0]),
+      ["SYNTH-0000002", "SYNTH-0000006", "SYNTH-0000051", ""],
+    );
+    assert.match(await clipboard(), /^SYNTH-0000002\tap-south\tnominal\t100.7\t28834\t2026-03-28 16:15:18\r\n/);
+    await page.click(`${grid}.data-grid__previous-page`);
+    await until(selected, [2, 6]);
+
+    // A field, and a text that the user has marked, copy as they do anywhere.
+    await page.type(`${grid}.data-grid__filter-from`, "0000");
+    await pressWith("Control", "a");
+    await pressWith("Control", "c");
+    assert.equal(await clipboard(), "0000");
+
+    await page.click(`${grid}.data-grid__select-page`);
+    await until(all, true);
+    await page.click(`${grid}.data-grid__select-page`);
+    await until(all, false);
+    await until(bar, "1 selected");
+
+    // A page without HTTPS has no other way than the old one.
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+    await page.click(`${grid}.data-grid__copy`);
+    await until(said, "Copied 1 row");
+    const [button] = await page.$$(`${grid}.data-grid__selection button:last-child`);
+    await button.click();
+    await until(bar, null);
+    assert.ok(await page.$(`${grid}.data-grid__select-page:focus`));
+
+    // A new connection starts without a selection, and the page must not show the old one.
+    await page.click(box(1));
+    await until(bar, "1 selected");
+    await page.evaluate(() => window.appSockets[0].close());
+    await until(bar, null);
+    await until(selected, []);
+    await until(all, false);
+    const other = await page.browserContext().newPage();
+    await other.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await other.bringToFront();
+    assert.match(
+      await other.evaluate(() => navigator.clipboard.readText()),
+      /^SYNTH-0000051\t[^\n]*\r?\n$/,
+    );
+  }));
+
+test("the rows are downloaded as a file", () =>
+  withPage(async (page) => {
+    const grid = '[data-grid-id="telemetry"] ';
+    const directory = await mkdtemp(join(tmpdir(), "data-grid-"));
+    try {
+      const session = await page.createCDPSession();
+      await session.send("Browser.setDownloadBehavior", {
+        behavior: "allow",
+        browserContextId: page.browserContext().id,
+        downloadPath: directory,
+      });
+      const file = async (name) => {
+        for (let attempt = 0; attempt < 200; attempt += 1) {
+          if (existsSync(join(directory, name))) {
+            return (await readFile(join(directory, name), "utf8")).split("\r\n");
+          }
+          await sleep(50);
+        }
+        assert.fail(`No ${name} but ${await readdir(directory)}`);
+      };
+      await page.waitForSelector(rows("telemetry"));
+      const number = await page.$eval(`${grid}.data-grid__body .data-grid__row`, (e) => e.textContent);
+      await page.click(`${grid}.data-grid__footer .data-grid__export-csv`);
+      const lines = await file("telemetry.csv");
+      assert.equal(lines[0], "\uFEFFNode,Region,Status,Latency (ms),Packets,Last seen");
+      assert.equal(lines[1], "SYNTH-0000001,eu-north,nominal,,8352,2026-01-25 00:40:19");
+      assert.equal(lines.length, 100_002);
+      assert.equal(
+        await page.$eval(`${grid}.data-grid__export-status`, (e) => e.textContent),
+        "The file has the first 100,000 of 1,000,000 rows",
+      );
+      // The page is still there, with its connection.
+      assert.equal(await page.evaluate(() => window.appSockets.length), 1);
+      assert.equal(
+        await page.$eval(`${grid}.data-grid__body .data-grid__row`, (e) => e.textContent),
+        number,
+      );
+
+      const critical = '[data-grid-id="critical-nodes"] ';
+      await page.click(`${critical}.data-grid__select-row`);
+      await page.waitForSelector(`${critical}.data-grid__selection:not([hidden])`);
+      await page.click(`${critical}.data-grid__selection .data-grid__export-csv`);
+      const selected = await file("critical-nodes.csv");
+      assert.equal(selected.length, 3);
+      assert.match(selected[1], /^SYNTH-\d+,[a-z-]+,127.0,/);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  }));
 
 test("a grid without rows says so, and can be cleared", () =>
   withPage(async (page) => {
@@ -990,7 +1182,7 @@ test("the pager moves one grid, and leaves the other alone", () =>
       page.waitForFunction(
         (input, row, number, node) =>
           document.querySelector(input).value === number &&
-          document.querySelector(row)?.firstChild.textContent === node,
+          document.querySelector(row)?.children[1].textContent === node,
         { timeout: 10_000 },
         `${pager}page-number`,
         rows("telemetry"),
@@ -1137,7 +1329,7 @@ test("the grids stop while offline, and say so if it lasts", () =>
     await page.click(from, { count: 3 });
     await page.keyboard.press("Backspace");
     await nodes.until((rows) => rows.length === 50);
-    await page.click(`${rows("telemetry")}:nth-child(4) > :nth-child(3)`);
+    await page.click(`${rows("telemetry")}:nth-child(4) > :nth-child(4)`);
     const cell = () =>
       page.evaluate(() => {
         const { activeElement } = document;

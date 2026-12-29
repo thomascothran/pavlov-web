@@ -136,12 +136,21 @@
                      [paging/feature] nil}
                     (for [{:keys [id]} grid/default-features]
                       [(filterv #(not= id (:id %)) grid/default-features)
-                       (when (not= :counting id) "120 rows")]))]
-        (browser/with-page {:all (make-grid datasource {} {:features features})}
+                       (when (not= :counting id) "120 rows")]))
+              :let [has? (set (map :id features))
+                    ;; Without its feature, a key is an error.
+                    changes (cond-> {}
+                              (has? :selection) (assoc :selection {})
+                              (has? :exporting) (assoc :export {}))]]
+        (browser/with-page {:all (make-grid datasource changes {:features features})}
           (fn [browser]
             (is (browser/wait-for #(and (= "" (browser/status browser :all))
                                         (= expected (browser/total browser :all)))))
-            (is (= (range 1 51) (browser/ids browser :all)))))))))
+            (is (= (range 1 51) (browser/ids browser :all)))
+            (when (has? :exporting)
+              (browser/send! browser {:type "data-grid/export-clicked" :grid/id "all"})
+              (is (browser/wait-for
+                   #(browser/property browser :all "data-grid__download" "href"))))))))))
 
 (deftest a-failed-query-shows-a-message-without-details
   (databases/with-each

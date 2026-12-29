@@ -136,14 +136,14 @@
 
 (defn- column-ops
   "Show the columns, and in the menus what can be done with them."
-  [grid-id {:keys [columns]} shown]
+  [grid-id {:keys [columns] :as config} shown]
   (let [only (when (= 1 (count shown)) (first shown))
         shown? (set shown)
         event (fn [event-type id & {:as more}]
                 (merge {:type event-type :grid/id grid-id :column id} more))]
     (concat
      [(view/set-property grid-id "data-grid__columns-style" "textContent"
-                         (view/columns-style grid-id columns shown))
+                         (view/columns-style grid-id config shown))
       (view/set-property grid-id "data-grid__columns-count" "textContent"
                          (if (= (count shown) (count columns))
                            ""
@@ -298,12 +298,20 @@
                   :pavlov-on-change view/message-type}]
          " " label])]]))
 
+(defn- only-visible
+  "For rows that leave the grid: only the columns that show, in their order."
+  [query shown config]
+  (assoc query
+         :result {:keys shown}
+         :select (mapv #(view/column-name (view/find-column config %)) shown)))
+
 (def feature
   {:id :columns
    :config config-entries
    :check check
    :client-events client-events
    :bthreads make-bthreads
+   :all-rows-sql {:columns only-visible}
    :visible-columns default-visible
    :header-attributes header-attributes
    :heading-attributes view/drag-attributes

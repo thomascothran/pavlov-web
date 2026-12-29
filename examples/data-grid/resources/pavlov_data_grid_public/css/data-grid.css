@@ -892,6 +892,187 @@
     }
   }
 
+  /* Selection */
+
+  .data-grid__lead {
+    display: grid;
+    align-self: stretch;
+    place-content: center;
+    padding: 0;
+  }
+
+  /* The light needs more room than the box has. */
+  .data-grid__cell.data-grid__lead {
+    padding: 0;
+    overflow: visible;
+  }
+
+  .data-grid__checkbox {
+    display: grid;
+    position: relative;
+    width: 0.9375rem;
+    height: 0.9375rem;
+    margin: 0;
+    border: 1px solid var(--dg-line-strong);
+    border-radius: min(var(--dg-radius-control), 0.25rem);
+    appearance: none;
+    background: var(--dg-bg-control);
+    cursor: pointer;
+    place-content: center;
+    transition:
+      border-color 120ms,
+      background-color 120ms;
+  }
+
+  /* All of the cell is a place to click. */
+  .data-grid__checkbox::before {
+    position: absolute;
+    inset: -0.5625rem -0.875rem;
+    content: "";
+  }
+
+  .data-grid__checkbox::after {
+    width: 0.5rem;
+    height: 0.3125rem;
+    border: solid var(--dg-bg);
+    border-width: 0 0 2px 2px;
+    content: "";
+    opacity: 0;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+
+  .data-grid__row:hover .data-grid__checkbox,
+  .data-grid__checkbox:hover {
+    border-color: var(--dg-accent);
+  }
+
+  .data-grid__checkbox:is(:checked, :indeterminate) {
+    border-color: var(--dg-accent);
+    background: var(--dg-accent);
+    box-shadow: 0 0 0.625rem var(--dg-light);
+  }
+
+  .data-grid__checkbox:is(:checked, :indeterminate)::after {
+    opacity: 1;
+  }
+
+  .data-grid__checkbox:indeterminate::after {
+    height: 0;
+    border-width: 0 0 2px;
+    transform: none;
+  }
+
+  .data-grid__body .data-grid__row[aria-selected="true"] {
+    background: color-mix(in srgb, var(--dg-accent) 11%, transparent);
+    box-shadow: inset 2px 0 var(--dg-accent);
+    color: var(--dg-text-strong);
+  }
+
+  .data-grid__body .data-grid__row[aria-selected="true"]:hover {
+    background: color-mix(in srgb, var(--dg-accent) 17%, transparent);
+  }
+
+  /* What to do with the selected rows. It is above the last ones, so that nothing moves
+     when it comes and goes. */
+  .data-grid__selection {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    position: absolute;
+    z-index: 4;
+    bottom: 1.25rem;
+    left: 50%;
+    width: max-content;
+    max-width: calc(100% - 1.5rem);
+    padding: 0.4375rem 0.5rem 0.4375rem 1rem;
+    border: 1px solid var(--dg-accent);
+    border-radius: calc(var(--dg-radius-control) * 1.6);
+    background: var(--dg-bg-raised);
+    box-shadow:
+      0 0 1.75rem color-mix(in srgb, var(--dg-light) 45%, transparent),
+      0 0.5rem 1.5rem rgb(0 0 0 / 0.25);
+    animation: data-grid-rise 160ms ease-out;
+    transform: translateX(-50%);
+  }
+
+  @keyframes data-grid-rise {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 0.75rem);
+    }
+  }
+
+  .data-grid__selection-count {
+    margin-right: 0.5rem;
+    color: var(--dg-text-strong);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The last rows can then be scrolled out from under it. */
+  .data-grid__frame:has(.data-grid__selection:not([hidden])) .data-grid__body {
+    padding-bottom: 4.25rem;
+  }
+
+  /* Copying and exporting */
+
+  .data-grid__export {
+    display: contents;
+  }
+
+  .data-grid__export .data-grid__button {
+    order: 3;
+    white-space: nowrap;
+  }
+
+  /* On a line of its own, so that the controls stay where they are. */
+  .data-grid__export-status {
+    flex-basis: 100%;
+    order: 4;
+    text-align: right;
+  }
+
+  /* Still there for a screen reader, which hears only what changes. */
+  .data-grid__export-status:empty {
+    position: absolute;
+  }
+
+  .data-grid__copy-status {
+    position: absolute;
+    z-index: 5;
+    bottom: calc(100% + 1.25rem);
+    left: 50%;
+    color: var(--dg-accent);
+    pointer-events: none;
+    transform: translateX(-50%);
+  }
+
+  .data-grid__copy-status:not(:empty) {
+    width: max-content;
+    max-width: calc(100% - 1.5rem);
+    padding: 0.4375rem 0.875rem;
+    border: 1px solid var(--dg-line-strong);
+    border-radius: calc(var(--dg-radius-control) * 1.6);
+    background: var(--dg-bg-raised);
+    box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.25);
+    animation: data-grid-rise 160ms ease-out;
+  }
+
+  /* Above what can be done with the selected rows */
+  .data-grid__frame:has(.data-grid__selection:not([hidden]))
+    + .data-grid__footer .data-grid__copy-status {
+    bottom: calc(100% + 4.75rem);
+  }
+
+  .data-grid__table [data-copied] {
+    animation: data-grid-copied 600ms ease-out;
+  }
+
+  @keyframes data-grid-copied {
+    from {
+      background: color-mix(in srgb, var(--dg-accent) 55%, transparent);
+    }
+  }
+
   /* Dragging */
 
   .data-grid__heading[pavlov-drag] {
@@ -1198,7 +1379,7 @@
     z-index: 1;
     top: 0;
     bottom: 0;
-    left: calc(var(--dg-level) * 1.25rem - 0.3rem);
+    left: calc(var(--dg-lead, 0rem) + var(--dg-level) * 1.25rem - 0.3rem);
     width: 1px;
     background: color-mix(in srgb, var(--dg-accent) 45%, transparent);
     content: "";
@@ -1217,7 +1398,7 @@
     display: flex;
     align-items: center;
     min-height: var(--dg-row-height);
-    padding-left: calc(0.75rem + var(--dg-level) * 1.25rem);
+    padding-left: calc(var(--dg-lead, 0rem) + 0.75rem + var(--dg-level) * 1.25rem);
     color: var(--dg-text-dim);
   }
 
@@ -1235,7 +1416,7 @@
     gap: 0.75rem;
     /* In view when the columns are wider than the grid. */
     position: sticky;
-    left: calc(0.75rem + var(--dg-level) * 1.25rem);
+    left: calc(var(--dg-lead, 0rem) + 0.75rem + var(--dg-level) * 1.25rem);
   }
 
   .data-grid__group-status {
@@ -1428,6 +1609,7 @@
 
   .data-grid__footer {
     display: flex;
+    position: relative;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 1.5rem;
@@ -1497,7 +1679,7 @@
   /* The active cell. It shows after a click as well, because the keys go on from there. */
   .data-grid__table :is([role="gridcell"], [role="columnheader"]):is(
       :focus,
-      :has(> :is(button, a):focus-visible),
+      :has(> :is(button, a, input):focus-visible),
       :has(.data-grid__heading-label :focus-visible)
     ) {
     outline: 1px solid var(--dg-accent);
@@ -1512,6 +1694,7 @@
   /* The cell shows it for its main control. */
   .data-grid__heading-label .data-grid__sort:focus-visible,
   .data-grid__group-toggle:focus-visible,
+  .data-grid__lead > :focus-visible,
   .data-grid__cell > :is(button, a):only-child:focus-visible {
     outline: 0;
     box-shadow: none;

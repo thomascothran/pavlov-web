@@ -79,6 +79,14 @@
      :group-by (:group-by result)
      :more? (< limit (count rows))}))
 
+(defn- fetch-selected
+  "The rows with some keys, for the clipboard."
+  [!running grid scope request]
+  (let [{:keys [query columns]} (sql/all-rows-query grid scope request)]
+    {:type :data-grid/rows-loaded
+     :columns columns
+     :rows (mapv #(zipmap columns %) (rest (execute! !running grid query)))}))
+
 (defn- fetch-count
   [!running grid scope parts]
   (let [{:keys [query result]} (sql/count-query grid scope parts)
@@ -96,12 +104,14 @@
 
 (defn- answer
   "The event that answers a query, or nil if it was cancelled."
-  [!running grid scope {:keys [purpose parts] grid-id :grid/id}]
+  [!running grid scope {:keys [purpose parts] grid-id :grid/id :as event}]
   (let [started-at (System/nanoTime)
         result (try
                  (case purpose
                    (:rows :group) (fetch-page !running grid scope parts)
-                   :count (fetch-count !running grid scope parts))
+                   :count (fetch-count !running grid scope parts)
+                   :copy (fetch-selected !running grid scope
+                                         (select-keys event [:parts :row-keys])))
                  (catch Throwable error
                    (when-not (:cancelled? @!running)
                      (log/failure "query" grid-id error)
@@ -131,8 +141,8 @@
   `:data-grid/query-requested` with `:data-grid/rows-loaded`,
   `:data-grid/count-loaded` or `:data-grid/query-failed`.
 
-  A query has the `:purpose` `:rows` or `:count`, or `:group` for the rows of the open
-  group at the address `:group`. A newer query cancels an older one with the same grid,
+  A query has the `:purpose` `:rows` or `:count`, `:group` for the rows of the open group
+  at the address `:group`, or `:copy` for the rows with some `:row-keys`. A newer query cancels an older one with the same grid,
   purpose and group, which then has no answer. A new page and a group that closes cancel
   the queries of groups. When the browser disconnects, all of its queries are cancelled.
 

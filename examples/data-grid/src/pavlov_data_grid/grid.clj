@@ -6,17 +6,22 @@
             [pavlov-data-grid.connection :as connection]
             [pavlov-data-grid.core :as core]
             [pavlov-data-grid.db :as db]
+            [pavlov-data-grid.export :as export]
             [pavlov-data-grid.features.columns :as columns]
             [pavlov-data-grid.features.conditions :as conditions]
+            [pavlov-data-grid.features.copying :as copying]
             [pavlov-data-grid.features.counting :as counting]
+            [pavlov-data-grid.features.exporting :as exporting]
             [pavlov-data-grid.features.filtering :as filtering]
             [pavlov-data-grid.features.grouping :as grouping]
             [pavlov-data-grid.features.open-groups :as open-groups]
             [pavlov-data-grid.features.paging :as paging]
             [pavlov-data-grid.features.resume :as resume]
+            [pavlov-data-grid.features.selection :as selection]
             [pavlov-data-grid.features.sorting :as sorting]
             [pavlov-data-grid.html :as html]
             [pavlov-data-grid.sql :as sql]
+            [pavlov-data-grid.text-table :as text-table]
             [pavlov-data-grid.view :as view]))
 
 (def default-features
@@ -29,6 +34,9 @@
    counting/feature
    paging/feature
    columns/feature
+   selection/feature
+   copying/feature
+   exporting/feature
    grouping/feature
    open-groups/feature])
 
@@ -43,12 +51,14 @@
 (defn- make-bthreads
   "The bthreads of one grid, with the grid's ID in their names. Features find
   more in the config that they get: `:rows->html` draws rows, `:group-label` takes a
-  column's ID and a value, and returns the text of its group, and `:header-row-count` is
-  the number of rows above those of the page."
+  column's ID and a value, and returns the text of its group, `:rows->text` takes column
+  IDs and rows and returns text for the clipboard, and `:header-row-count` is the number of
+  rows above those of the page."
   [grid-id {:keys [config features] :as grid}]
   (let [rows->html (html/make-rows->html grid-id grid)
         config (assoc config
                       :rows->html rows->html
+                      :rows->text text-table/rows->text
                       :header-row-count (html/header-row-count grid-id grid)
                       :group-label (cells/make-group-label config))]
     (into {}
@@ -80,6 +90,14 @@
       (throw (ex-info (str "Two features of the grid " (pr-str (:label config))
                            " have the " kind " " used-name)
                       {:kind kind :name used-name})))))
+
+(defn- add-leads
+  "Find the cells that features put before the columns."
+  [{:keys [config features] :as grid}]
+  (let [leads (into [] (keep #(% config)) (keep :lead-column features))]
+    (assoc grid
+           :leads leads
+           :config (assoc config :lead-widths (mapv :width leads)))))
 
 (defn make-grid
   "Return a grid, for use in `make-page`. This asks the database about the source,
@@ -119,6 +137,11 @@
     another closes the oldest. Each is a query when the rows change
   - `:count` is `:exact`, or `:none` for a source that is too large to count
   - `:timeout-seconds` is the most time that a query may take, 10 by default
+  - `:selection` lets users select rows, and copy them. `{:max 1000}` is the most at once,
+    and the default. The grid needs a `:row-key`. When it changes, the page's program has
+    the event `:data-grid/selection-changed`, with the keys as `:row-keys`
+  - `:export` lets users download the rows as CSV. It has the defaults
+    `{:max-rows 100000 :timeout-seconds 60}`, and needs `export-handler`
 
   Options:
   - `:datasource` is anything that next.jdbc can query. Queries run at the same
@@ -147,7 +170,7 @@
                     (config/prepare config grid
                                     #(db/source-columns (assoc grid :config %))))]
     (check-features grid)
-    grid))
+    (add-leads grid)))
 
 (defn- check-page-events
   "The grids and Pavlov have events that no browser may send, such as those with
@@ -174,8 +197,11 @@
   of event type to Malli entries, such as
   `{:orders/order-opened [[:id :int]]}`. Everything else is dropped. See
   `send-on` for the markup. A user can send any event that this allows, with any
-  value, so your bthreads must still decide whether they may."
-  [{:keys [grids bthreads client-events]}]
+  value, so your bthreads must still decide whether they may.
+
+  `:export-path` is where `export-handler` is, `\"/export/\"` by default."
+  [{:keys [grids bthreads client-events export-path]
+    :or {export-path "/export/"}}]
   (check-page-events client-events)
   (doseq [grid-id (keys grids)]
     ;; It is also part of the HTML and of CSS selectors.
@@ -185,7 +211,9 @@
                       {:grid/id grid-id}))))
   {:grids grids
    :bthreads bthreads
-   :client-events client-events})
+   :client-events client-events
+   :export-path export-path
+   :exports (export/make-store)})
 
 (defn send-on
   "The attributes with which an element sends an event of the page to the server.
@@ -215,7 +243,7 @@
 (defn websocket-handler
   "The Ring handler for the page's WebSocket. It does not check who is asking:
   wrap it in middleware for the origin and for authentication."
-  [{:keys [grids bthreads client-events]}]
+  [{:keys [grids bthreads client-events export-path exports]}]
   (connection/make-handler
    {:make-bthreads (fn [request]
                      (into (if bthreads (bthreads request) {})
@@ -225,6 +253,21 @@
     :parse-event (client-events/make-parser (update-vals grids grid-client-events)
                                             client-events)
     :make-subscribers (fn [request]
-                        {:data-grid/db
-                         (db/make-subscriber {:grids grids
-                                              :scopes (scopes grids request)})})}))
+                        (let [scopes (scopes grids request)]
+                          {:data-grid/db
+                           (db/make-subscriber {:grids grids :scopes scopes})
+                           :data-grid/export
+                           (export/make-subscriber {:grids grids
+                                                    :scopes scopes
+                                                    :path export-path
+                                                    :!store exports})}))}))
+
+(defn export-handler
+  "The Ring handler for the page's downloads, for every address that starts with its
+  `:export-path`. An address works once, for a minute, and has what the user could see when
+  they clicked. Wrap it in the same authentication as the page.
+
+  The server that has the browser's WebSocket must also get this request, because nothing
+  is stored elsewhere."
+  [{:keys [exports]}]
+  (export/make-handler exports))

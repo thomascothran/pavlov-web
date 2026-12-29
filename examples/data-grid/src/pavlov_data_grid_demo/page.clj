@@ -32,12 +32,16 @@
   {:label "Telemetry"
    :source {:table :telemetry}
    :row-key [:id]
+   :selection {:max 1000}
+   :export {:max-rows 100000}
    :columns columns})
 
 (def critical-nodes
   {:label "Critical nodes"
    :source {:sql ["select * from telemetry where status = ?" "critical"]}
    :row-key [:id]
+   :selection {:max 1000}
+   :export {:max-rows 100000}
    :sort [[:latency :desc]]
    ;; The source has only one status.
    :columns (filterv #(not= :status (:id %)) columns)})
@@ -161,7 +165,8 @@
         " to sort by several. Group by region and status, and open a group to see what"
         " is in it, or focus on it. Drag a heading to move its column, or its edge to resize"
         " it. Click a region to see its critical nodes. The arrow keys move from cell to cell,"
-        " Enter uses one, and Page Down shows more. The address keeps the view, so you"
+        " Enter uses one, and Page Down shows more. Check rows, or press the space bar, and copy"
+        " them into a spreadsheet, or export them all. The address keeps the view, so you"
         " can share it."]]
       [:div {:class "themes" :role "group" :aria-label "Theme"}
        (theme-button "cyber" "Cyber")

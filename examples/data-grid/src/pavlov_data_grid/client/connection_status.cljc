@@ -13,7 +13,7 @@
   "The grid itself is not `inert`, or a screen reader could not read the message in it.
   Neither is the table, so that the user can still scroll what they were reading."
   (str ".data-grid__toolbar, .data-grid__header, .data-grid__body, .data-grid__notice,"
-       " .data-grid__footer"))
+       " .data-grid__footer, .data-grid__selection"))
 
 (defn- set-property [selector property value]
   {:selector selector :kind :set :member property :value value})

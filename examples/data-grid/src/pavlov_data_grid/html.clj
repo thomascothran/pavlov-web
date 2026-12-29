@@ -23,18 +23,33 @@
   [grid-id grid]
   (inc (count (header-cells grid-id grid))))
 
+(defn- lead-attributes
+  "Those of a cell that a feature puts before the columns. It has a name, for the keyboard,
+  that no column can have."
+  [class role i]
+  {:class [class "data-grid__lead"]
+   :data-lead (str "+" i)
+   :role role
+   :aria-colindex (inc i)
+   :tabindex -1})
+
 (defn- make-row->hiccup
-  [grid-id {:keys [config cells]}]
-  (let [columns (vec (for [[i {:keys [id] :as column}] (map-indexed vector (:columns config))]
+  [grid-id {:keys [config cells leads]}]
+  (let [first-colindex (inc (count leads))
+        columns (vec (for [[i {:keys [id] :as column}] (map-indexed vector (:columns config))]
                        {:attributes {:class (into ["data-grid__cell"]
                                                   (column-classes column))
                                      :role "gridcell"
-                                     :aria-colindex (inc i)
+                                     :aria-colindex (+ first-colindex i)
                                      :tabindex -1}
                         :row->content (cells/make-row->content grid-id column
                                                                (get cells id))}))]
-    (fn [row row-index]
-      [:div {:class "data-grid__row" :aria-rowindex row-index :role "row"}
+    (fn [address row row-index]
+      [:div (into {:class "data-grid__row" :aria-rowindex row-index :role "row"}
+                  (map #((:row-attributes %) address))
+                  leads)
+       (for [[i {:keys [cell]}] (map-indexed vector leads)]
+         [:div (lead-attributes "data-grid__cell" "gridcell" i) (cell grid-id address)])
        (for [{:keys [attributes row->content]} columns]
          [:div attributes (row->content row)])])))
 
@@ -42,15 +57,16 @@
   "Draw a group: its label and count, and a cell for each column with aggregates. They are
   also beside the label, for when their column is the first. `view/columns-style` shows the
   one or the other."
-  [grid-id {:keys [config features]}]
+  [grid-id {:keys [config features leads]}]
   (let [columns (:columns config)
+        first-colindex (inc (count leads))
         column-labels (into {} (map (juxt :id :label)) columns)
         group-label (cells/make-group-label config)
         with-aggregates (vec (for [[i {:keys [aggregates] :as column}]
                                    (map-indexed vector columns)
                                    :when aggregates]
                                (assoc column
-                                      :colindex (inc i)
+                                      :colindex (+ first-colindex i)
                                       :value->texts
                                       (into {}
                                             (map (juxt identity
@@ -117,17 +133,21 @@
          (map-indexed (fn [i group]
                         (group->hiccup (conj address (+ offset i)) group-by group))
                       rows)
-         (map-indexed (fn [i row] (row->hiccup row (row-index parts i))) rows))))))
+         (map-indexed (fn [i row]
+                        (row->hiccup (conj address (+ offset i)) row (row-index parts i)))
+                      rows))))))
 
 (defn- headings
   "The row of labels. Features may each put something around a label."
-  [grid-id {:keys [config features]}]
+  [grid-id {:keys [config features leads]}]
   [:div {:class "data-grid__row" :aria-rowindex 1 :role "row"}
+   (for [[i {:keys [heading]}] (map-indexed vector leads)]
+     [:div (lead-attributes "data-grid__lead-heading" "columnheader" i) (heading grid-id)])
    (for [[i {:keys [id label] :as column}] (map-indexed vector (:columns config))]
      [:div (into {:class (into ["data-grid__heading"] (column-classes column))
                   :data-column (name id)
                   :role "columnheader"
-                  :aria-colindex (inc i)
+                  :aria-colindex (+ (count leads) i 1)
                   :tabindex -1}
                  (keep #(% column) (keep :heading-attributes features)))
       (reduce (fn [label heading] (heading grid-id column label))
@@ -136,13 +156,15 @@
 
 (defn- header-rows
   "A row below the labels for each feature that wants one."
-  [grid-id grid]
+  [grid-id {:keys [leads] :as grid}]
   (for [[i cells] (map-indexed vector (header-cells grid-id grid))]
     [:div {:class "data-grid__row data-grid__header-row" :aria-rowindex (+ 2 i) :role "row"}
+     (for [_ leads]
+       [:div {:class "data-grid__lead" :role "presentation"}])
      (map-indexed (fn [i cell]
                     [:div {:class "data-grid__header-cell"
                            :role "gridcell"
-                           :aria-colindex (inc i)}
+                           :aria-colindex (+ (count leads) i 1)}
                      cell])
                   cells)]))
 
@@ -165,12 +187,12 @@
 
 (defn shell
   "Hiccup for a grid without its rows. They arrive over the WebSocket."
-  [grid-id {:keys [config features] :as grid}]
+  [grid-id {:keys [config features leads] :as grid}]
   (let [{:keys [label class columns page-size]} config]
     [:section {:class ["data-grid" class] :data-grid-id (name grid-id)}
      ;; It has only names that `view/html-id?` allows.
      [:style {:class "data-grid__columns-style"}
-      (chassis/raw (view/columns-style grid-id columns
+      (chassis/raw (view/columns-style grid-id config
                                        (if-let [visible (some :visible-columns features)]
                                          (visible config)
                                          (map :id columns))))]
@@ -179,7 +201,8 @@
      [:div {:class "data-grid__frame" :data-state "loading"}
       [:div {:class "data-grid__table"
              :aria-busy "true"
-             :aria-colcount (count columns)
+             :aria-colcount (+ (count leads) (count columns))
+             :aria-multiselectable (when (some :row-attributes leads) "true")
              ;; Unknown, until a feature says so.
              :aria-rowcount -1
              :aria-label label
@@ -192,7 +215,11 @@
         (headings grid-id grid)
         (header-rows grid-id grid)]
        [:div {:class "data-grid__body" :role "rowgroup"}]]
-      (notice grid-id grid)]
+      (notice grid-id grid)
+      (for [selection-bar (keep :selection-bar features)]
+        (selection-bar grid-id config
+                       (for [controls (keep :selection-controls features)]
+                         (controls grid-id config))))]
      [:footer {:class "data-grid__footer"}
       (for [controls (keep :controls features)]
         (controls grid-id config))]

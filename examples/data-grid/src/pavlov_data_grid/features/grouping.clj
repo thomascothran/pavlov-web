@@ -460,6 +460,11 @@
   (cond-> (view/having-values query focus config)
     column-id (group-rows column-id config)))
 
+(defn- apply-focus
+  "Rows that leave the grid are never groups, but are those of the group in focus."
+  [query {:keys [focus]} config]
+  (view/having-values query focus config))
+
 (def feature
   {:id :grouping
    :config config-entries
@@ -467,5 +472,6 @@
    :client-events client-events
    :bthreads make-bthreads
    :sql {:grouping apply-grouping}
+   :all-rows-sql {:grouping apply-focus}
    :toolbar toolbar
    :heading-attributes heading-attributes})

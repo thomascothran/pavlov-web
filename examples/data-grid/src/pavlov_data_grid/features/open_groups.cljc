@@ -15,6 +15,8 @@
   - `group-limit` closes the oldest group when there are too many
   - `group-closings` shows that a group is closed
 
+  A group announces `:data-grid/group-shown` with its rows, like the core's `page-shown`.
+
   All but the first and the last two end when what they are about has gone. So a late
   answer or a click on an old page finds nobody waiting."
   (:require [pavlov-data-grid.view :as view]
@@ -267,7 +269,8 @@
         (if (= :data-grid/query-failed type)
           {:bid {:request #{(view/send-ops
                              (cons (body-op grid-id address "")
-                                   (note-ops grid-id address pager "failed" reason)))}}}
+                                   (note-ops grid-id address pager "failed" reason)))}}
+           :state {:address address :rows []}}
           (let [page {:address address
                       :rows rows
                       :group-by group-by
@@ -277,10 +280,14 @@
             {:bid {:request #{(view/send-ops
                                (cons (body-op grid-id address (rows->html page))
                                      (note-ops grid-id address pager "shown" nil)))}}
-             :state (when group-by (assoc page :parts parts :reopen reopen))})))
-      (fn [{groups :state}]
-        {:bid (when groups
-                {:bthreads (make-list-bthreads grid-id config groups attempt)})})]
+             :state page})))
+      (fn [{{:keys [group-by] :as page} :state}]
+        {:bid (cond-> {:request #{(assoc page :type :data-grid/group-shown
+                                         :grid/id grid-id)}}
+                group-by (assoc :bthreads
+                                (make-list-bthreads grid-id config
+                                                    (assoc page :parts parts :reopen reopen)
+                                                    attempt)))})]
      {:until-where (until-gone grid-id address)})))
 
 (defn- parts-within

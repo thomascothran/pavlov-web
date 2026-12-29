@@ -1,17 +1,17 @@
 # Data Grid Plan
 
-Status: phases 0 to 5 are done, and phase 6 is next. See [Phases](#phases).
+Status: phases 0 to 6 are done, and phase 7 is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `columns`,
-`grouping` and `open-groups`, and the browser's `forward-events`, `resume`, `address`,
-`drag-column` and `resize-column`.
+`selection`, `copying`, `exporting`, `grouping` and `open-groups`, and the
+[browser's bthreads](#browser-bthreads).
 
 ## Goal
 
 A grid over any table, view or query that next.jdbc can read, with paging,
 sorting, filtering, grouping with totals, column layout, keyboard navigation,
-row selection and CSV export.
+row selection, copying and CSV export.
 
 The grid is generic. A config map names the source, the columns and what each
 column allows, and the bthreads, SQL and HTML are all built from it. To use it in
@@ -40,7 +40,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 | --- | --- |
 | Where the code lives | Its own app, `examples/data-grid` |
 | Server runtime for each connection | Written here with no grid knowledge, to move into pavlov-web later (step 6 of `todo.md`) |
-| First version includes | Column layout, keyboard navigation, row selection, CSV export |
+| First version includes | Column layout, keyboard navigation, row selection, copying, CSV export |
 | Databases | DuckDB and PostgreSQL are supported and tested. Others need a dialect entry |
 | Paging with groups | The main pager counts top-level groups. Each open group has its own pager. Any group can be focused |
 | Bthreads | Split by feature, and coupled only through events |
@@ -51,6 +51,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 | Empty values in a sort | Last, in either direction |
 | Several filters on a column | Yes, joined by "and" or "or". Before grouping |
 | Grouping | In three steps: groups, then large groups, then dragging |
+| Copying | Selected rows, or else one cell, to paste into a spreadsheet. Pasting into the grid needs editing, which is for later |
 | Moving and hiding columns | With CSS. Every row has all columns, so it needs no query |
 
 ## Config
@@ -81,7 +82,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
    :max-open-groups 10
    :count     :exact                     ; or :none for very large sources
    :selection {:max 1000}
-   :export    {:max-rows 100000}
+   :export    {:max-rows 100000 :timeout-seconds 60}
    :timeout-seconds 10})
 
 (def telemetry-grid
@@ -101,10 +102,9 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 
 The keys that work now are `:label`, `:class`, `:source`, `:row-key`, `:sort`,
 `:page-size`, `:page-sizes`, `:count`, `:max-group-depth`, `:group-page-size`,
-`:max-open-groups` and `:timeout-seconds`, and for a column `:id`, `:label`, `:column`, `:class`, `:format`,
+`:max-open-groups`, `:selection`, `:export` and `:timeout-seconds`, and for a column `:id`, `:label`, `:column`, `:class`, `:format`,
 `:sort?`, `:filter`, `:options`, `:max-conditions`, `:group?`, `:aggregates` and `:hidden?`. Each feature brings its own keys, and a key that no feature knows is
-an error. So the config above is refused until the later phases add the rest. All of
-the options work.
+an error. All of the options work.
 
 - **The config is plain EDN.** The datasource and functions go in the second
   argument, so a config can live in a file.
@@ -221,8 +221,9 @@ client events it accepts, its part of the SQL, and its region of the page.
 | `paging` | Page and page size | Changes to `:rows` or `:order`, to return to page 1. The total, to know the last page |
 | `counting` | Total for the main pager | Changes to `:rows`. The query for the rows, to count with the same parts |
 | `columns` | Which columns show, and their order | Nothing |
-| `selection` | Selected keys | New rows, to mark those selected |
-| `export` | Download links | The latest query |
+| `selection` | Selected keys | New rows, on the page or in a group, to mark those selected |
+| `copying` | Nothing | All parts, and the selection, to load the selected rows |
+| `exporting` | Nothing | The same, and the total, to say if a file does not have all rows |
 | `resume` | Restoring a view after a reconnect or from the URL | Any part changing, to tell the browser |
 
 Each feature that a link may set also listens for `view-restored`, to take back its
@@ -254,7 +255,12 @@ On the server a feature is a plain map, and a grid is a vector of them:
    :toolbar       toolbar            ; the same, for above the headings
    :group-heading group-heading      ; grid ID, address, label -> Hiccup for a group's label
    :group-rows    group-rows         ; grid ID, address -> Hiccup for below a group
-   :notice-controls notice-controls}) ; the same, for where a grid says it has no rows
+   :notice-controls notice-controls ; the same, for where a grid says it has no rows
+   :reads         reads              ; config -> [[key column-name]] that it needs of each row
+   :all-rows-sql  {:columns pick}    ; as `:sql`, for rows that leave the grid
+   :lead-column   lead-column        ; config -> a cell before the columns of each row
+   :selection-bar selection-bar      ; what shows when rows are selected
+   :selection-controls controls})    ; Hiccup for in there
 
 (make-grid config {:datasource ds
                    :features   (conj grid/default-features my-feature)})
@@ -360,9 +366,6 @@ this too.
 
 ### Files
 
-`export.clj` and `routes.clj` are still to come. So are the features `columns`,
-`selection` and `export`.
-
 | File | Contents |
 | --- | --- |
 | `pavlov_data_grid/config.clj` | Config schema, defaults, column types from metadata |
@@ -375,12 +378,12 @@ this too.
 | `pavlov_data_grid/html.clj` | Chassis markup for the shell, headers and rows |
 | `pavlov_data_grid/cells.clj` | What is in a cell: formats and custom cells |
 | `pavlov_data_grid/log.clj` | Logs a failure |
-| `pavlov_data_grid/export.clj` | CSV streaming |
+| `pavlov_data_grid/export.clj` | Downloads, and the addresses that work once |
+| `pavlov_data_grid/text_table.clj` | Rows as text, for a file and for the clipboard |
 | `pavlov_data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
 | `pavlov_data_grid/client.cljs` | Starts the browser bprogram and its connection |
-| `pavlov_data_grid/client/` | One file for each browser bthread. Also `drag_events.cljs`, which tells `drag-column` what the pointer does, `connection_events.cljs`, which has the clock and the focus for `connection-status`, and `translate_click.cljc`, which adds the Shift key |
+| `pavlov_data_grid/client/` | One file for each browser bthread. Also `drag_events.cljs`, which tells `drag-column` what the pointer does, `connection_events.cljs`, which has the clock and the focus for `connection-status`, `copy_events.cljs`, which has the clipboard for `copy-rows`, and `translate_click.cljc`, which adds the Shift key |
 | `pavlov_data_grid/client_events.clj` | Parses what browsers send, with the schemas of the features |
-| `pavlov_data_grid/routes.clj` | WebSocket and export routes |
 | `pavlov_data_grid_demo/` | Server, config, demo data, page |
 | `resources/pavlov_data_grid_public/css/data-grid.css` | Structure and themes |
 
@@ -398,6 +401,8 @@ and change them with DOM ops. So neither depends on Chassis.
 | `drag-column` | Must follow the pointer. Sends the column and its place once, on drop |
 | `active-cell` | Arrow keys must move focus at once, and focus must survive a new page |
 | `connection-status` | The server cannot report its own absence. See [Without a connection](#without-a-connection) |
+| `copy-rows` | Only the browser has the clipboard. See [Copying](#copying) |
+| `copy-status` | Says what was copied, for four seconds. For a cell, the server knows nothing of it |
 | `forward-events` | Sends the grid's events to the server, once each |
 | `resume` | Begins each connection with the last view the server confirmed |
 | `address` | Only the browser has the address bar. Keeps the confirmed view there |
@@ -419,27 +424,27 @@ against the feature's schema, like anything else from a browser.
 
 ### Events
 
-The events for selection and export are still to come.
-
 - Client to server: `retry-requested`, `sort-clicked`, `filter-changed`,
   `filter-added`, `filter-removed`, `filters-cleared`, `grouping-added`,
   `grouping-removed`, `group-opened`, `group-closed`, `group-focused`, `focus-left`,
   `page-requested`,
   `page-size-changed`,
   `column-moved`, `column-shifted`, `column-hidden`, `column-shown`, `row-toggled`,
-  `page-selection-toggled`, `export-clicked`, `resume-requested`.
+  `page-selection-toggled`, `selection-cleared`, `copy-requested`, `export-clicked`,
+  `resume-requested`.
 - Inside the server: `part-changed`, `condition-set`, `query-requested`,
   `rows-loaded`, `count-loaded`, `query-failed`, `page-failed`, `total-changed`,
   `focus-requested`,
-  `view-restored`, `page-shown`, `selection-changed`.
-- Server to client, besides DOM ops: `view-confirmed`.
-- Inside the browser: `address-opened`, `address-changed`.
+  `view-restored`, `page-shown`, `group-shown`, `selection-changed`, `selection-refused`,
+  `export-requested`, `export-ready`.
+- Server to client, besides DOM ops: `view-confirmed`, `copy-answered`.
+- Inside the browser, among others: `address-opened`, `address-changed`.
 
-All carry `:grid/id`, apart from the last two. They are in the `:data-grid/`
+All of the server's carry `:grid/id`. They are in the `:data-grid/`
 namespace, or in `:data-grid.client/` if they happen in the browser.
 
-Rows, counts and the rows of a group are all loaded with `query-requested`, which
-names its `:purpose`. The browser begins each connection with `resume-requested`,
+Rows, counts, the rows of a group and those to copy are all loaded with
+`query-requested`, which names its `:purpose`. The browser begins each connection with `resume-requested`,
 which `resume` passes on as `view-restored`, and each feature takes back its own part.
 Those announcements have an empty `:affects`, so that restoring the filters does not
 lose the page. The rows and the count are requested again anyway.
@@ -566,7 +571,7 @@ not a guarantee, so the README will advise a `statement_timeout` in the database
 
 ### Clicks on a page that has gone
 
-This matters once rows and groups can be clicked: groups now, and rows in phase 6. A click can
+This matters because rows and groups can be clicked. A click can
 cross with a new page on the wire. Each rendered page has a number, the
 `:request/id` of its query, and rows and groups are addressed as page number plus
 position. The server keeps the real keys for the current page, and ignores other
@@ -916,12 +921,14 @@ and the rows in them, have no number, and the count is then -1, for unknown.
 | Enter on a filter | Go into it |
 | Tab | The other controls of the cell, such as the menu of a heading, or of the row of filters. Then out of the grid |
 | Escape | Back to the cell |
-| Space on a row | Select, in phase 6 |
+| Space on a row | Select it, from any cell without a control of its own. With Shift, as far as the last one |
+| Control and C | Copy the selected rows, or the cell if there are none |
 
 - **The rows and headings are one tab stop**: the active cell. The controls in all other
   cells have a `tabindex` of -1, also those that the host draws. The bar for groups and the
   footer have ordinary controls.
-- **The focus is on a cell, or on its first control if that is a button or a link.** So
+- **The focus is on a cell, or on its first control if that is a button, a link or a
+  checkbox.** So
   Enter and Space do what they do on any button, and a screen reader reads it as one.
 - **A field keeps its keys.** Arrows and the rest move the active cell from everywhere but a
   text field or a list.
@@ -938,18 +945,62 @@ and the rows in them, have no number, and the count is then -1, for unknown.
 A menu on each heading moves, resizes and hides its column, because a drag cannot be done
 from a keyboard.
 
+## Selection
+
+- Each row begins with a checkbox, in a cell that is not a column: it cannot be moved,
+  hidden, sorted or exported. The one in the headings is for all rows in view, also those
+  in open groups.
+- **The browser names a row by its place**, such as `[5 2 0]`, and the server has the key.
+  So a key can be of any type, and a browser can only select what it was shown.
+- **The selection lasts** through other pages, sorts, filters and groups. A bar in the grid
+  shows how many rows there are, whether in view or not, so nothing is copied unseen.
+- With Shift, all rows from the last one clicked become what that one is.
+- More than `:max` are refused as a whole, and the bar says why. The keys are in the memory
+  of the server, and in the query that loads them again.
+- There is no way to select all rows of a large result. Exporting them needs none.
+- **A new connection starts without a selection**, because the browser does not have the
+  keys. The page then shows none.
+
+`selection-changed` drives other grids, as in
+[Several grids on a page](#several-grids-on-a-page).
+
+## Copying
+
+1. `copy-rows` in the browser starts to write to the clipboard at once, with a text that is
+   still to come, because browsers allow it only just after a click or a key.
+2. The server loads the selected rows again by their keys, in the order of the grid and
+   with its visible columns, whatever the filters are now.
+3. The text has tabs between the cells, and no headings, so that it can go below rows that
+   are in a spreadsheet already. An export has headings.
+
+- Without a selection, Control and C copy the cell as it shows. That needs no server.
+- A field, and a text that the user has marked, copy as they do anywhere.
+- Browsers have the clipboard only on pages with HTTPS, or on `localhost`. Elsewhere this
+  uses the old `execCommand`.
+
 ## CSV export
 
-1. `export-clicked` makes the server store the current view under a random token,
-   which works once and expires after a minute.
-2. The browser downloads `/export/:token` as an ordinary GET.
+1. `export-clicked` makes the server store the current view, and the scope of that browser,
+   under a random token, which works once and expires after a minute.
+2. The browser downloads `/export/:token` as an ordinary GET. The host mounts
+   `export-handler` there, behind the same authentication as the page.
 3. The server streams rows as it reads them, up to `:max-rows`.
 
-It has all matching rows, not just the page, with the visible columns in their
-order. Grouped views export the underlying rows. Text starting with `=`, `+`, `-`
-or `@` is prefixed with a quote, so that a spreadsheet does not run it as a
-formula. PostgreSQL streams only with autocommit off and a fetch size set, so a
-test must check memory use there.
+- It has all matching rows, not just the page, or only the selected ones, with the visible
+  columns in their order. Grouped views export the underlying rows, in the order of the
+  sort.
+- **If the file does not have all rows, the grid says so**, with both numbers.
+- Values are plain, `1234.5` and not `1,234.50`, so that a spreadsheet can calculate.
+- Text starting with `=`, `+`, `-` or `@` is prefixed with a quote, so that a spreadsheet
+  does not run it as a formula. This is so for the clipboard too.
+- The file begins with a byte order mark. Without it, Excel does not read it as UTF-8.
+- PostgreSQL streams only with autocommit off and a fetch size set. A test has slow rows,
+  and checks that the first arrive long before the last. DuckDB works out the whole result
+  first, in its own memory.
+- **An error halfway must not end the file as if it were whole.** The response is then not
+  closed but broken off, so the browser reports a failed download.
+- Tokens are in the memory of one process. With several servers, the download must reach
+  the one that has the WebSocket.
 
 ## Changes outside the grid
 
@@ -1064,7 +1115,9 @@ Each ends with something that runs, with all suites passing.
       move it, sort, and open and close groups. The focus survives a new page of rows.
 - [x] **5c. Connection.** The grid says when it is offline or reconnecting, and is
       `inert` until it is connected again. The focus is then where it was.
-- [ ] **6. Selection and export.** Linked grids, driven by selection.
+- [x] **6. Selection, copying and export.** A checkbox for each row, and the keys. Copying
+      the selected rows or a cell. CSV of all rows or of the selected ones. A test links two
+      grids by their selection, and the demo of phase 7 will show that.
 - [ ] **7. Reuse.** Second demo, model checks in full, and a README on using the
       grid in another project.
 
@@ -1076,4 +1129,4 @@ phase 2. Each was seen to fail when its main rules were broken on purpose.
 
 Editing cells, live updates when data changes, keyset paging, endless scrolling,
 search across columns, filter lists read from the data, pivoting, saved views,
-pinned columns, shift-click ranges.
+pinned columns, pasting (with editing), selecting ranges of cells.

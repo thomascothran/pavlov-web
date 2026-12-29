@@ -44,7 +44,8 @@
 
 (defn- after-key
   "Return the state of the grid, and what to request."
-  [{:keys [wanted] :as state} {:keys [key column columns pavlov-send in-rows?] :as event}]
+  [{:keys [wanted] :as state}
+   {:keys [key column columns pavlov-send in-rows? shift?] :as event}]
   (let [grid-id (:grid/id event)
         wanted (if (some #(= wanted %) columns) wanted column)
         place (destination event wanted)]
@@ -58,6 +59,13 @@
 
       (= "Enter" key)
       [state {:type :data-grid.client/cell-entered :grid/id grid-id}]
+
+      ;; Select the row, as its checkbox does.
+      (= " " key)
+      [state (when pavlov-send
+               {:type :data-grid.client/message
+                :pavlov-send pavlov-send
+                :data-grid.client/shift? shift?})]
 
       ;; A key for another page does what its button does. There may be no such page.
       pavlov-send

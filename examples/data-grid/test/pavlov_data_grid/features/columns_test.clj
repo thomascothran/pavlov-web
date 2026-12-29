@@ -104,7 +104,7 @@
 (deftest what-the-browser-shows
   (let [in-column (fn [class column] (str class "[data-column=\"" column "\"]"))
         page (page-after [connect (hide :b)])]
-    (is (= (view/columns-style :g (:columns config) [:a :d])
+    (is (= (view/columns-style :g config [:a :d])
            (page ["columns-style" "textContent"])))
     (is (= "2 of 4" (page ["columns-count" "textContent"])))
     (is (= [true false false true]
@@ -133,13 +133,14 @@
       (is (not (contains? page ["choose-columns" "focus"]))))))
 
 (deftest the-style-places-the-cells
-  (let [rules (fn [visible]
+  (let [rules (fn [visible & lead-widths]
                 (into {}
                       (map (fn [[_ selector declarations]] [selector declarations]))
                       (re-seq #"\[data-grid-id=\"g\"\] (.*) \{ (.*) \}"
                               (view/columns-style
-                               :g [{:id :a} {:id :b :aggregates [:sum]} {:id :c}
-                                   {:id :d :aggregates [:max]}]
+                               :g {:columns [{:id :a} {:id :b :aggregates [:sum]} {:id :c}
+                                             {:id :d :aggregates [:max]}]
+                                   :lead-widths lead-widths}
                                visible))))
         cell #(str ".data-grid__row:not(.data-grid__group-row) > :nth-child(" % ")")
         label ".data-grid__group-label"
@@ -158,4 +159,11 @@
         (is (= "grid-column: 1 / span 3" (rules label)))
         (is (= "display: none" (rules (aggregate "b"))))
         (is (= "display: contents" (rules (str label " > [data-column=\"b\"]"))))
-        (is (nil? (rules (str label " > [data-column=\"d\"]"))))))))
+        (is (nil? (rules (str label " > [data-column=\"d\"]"))))))
+    (testing "all of them are after the cells that a feature puts first"
+      (let [rules (rules [:c :a :d] "2rem")]
+        (is (= "grid-column: 1" (rules ".data-grid__row > .data-grid__lead:nth-child(1)")))
+        (is (= ["grid-column: 3" "display: none" "grid-column: 4"]
+               (map (comp rules cell) [2 3 5])))
+        (is (= "grid-column: 2 / span 2" (rules label)))
+        (is (re-find #"--dg-columns: 2rem var" (rules ".data-grid__table")))))))

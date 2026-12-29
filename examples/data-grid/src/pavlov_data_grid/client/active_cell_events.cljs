@@ -6,7 +6,8 @@
   So each control in the other cells has a `tabindex` of -1. A row of filters is a form,
   and Tab goes through all of it while the active cell is there.
 
-  The focus is on a cell, or on its first control if that is a button or a link. An element
+  The focus is on a cell, or on its first control if that is a button, a link or a
+  checkbox. An element
   with `pavlov-enter` is where the Enter key leads from the cell that it is in. From
   another cell in its row, Enter clicks it. A button names the key that does the same in
   `aria-keyshortcuts`.")
@@ -49,7 +50,7 @@
   "What has the focus when a cell is the active one."
   [cell]
   (let [control (first (filter visible? (controls-of cell)))]
-    (if (and control (.matches control "button, a"))
+    (if (and control (.matches control "button, a, input[type=\"checkbox\"]"))
       control
       cell)))
 
@@ -58,10 +59,11 @@
 (defn- headings-of
   "The visible columns of a grid, from left to right."
   [grid]
-  (->> (elements grid ".data-grid__heading")
+  (->> (elements grid ".data-grid__heading, .data-grid__lead-heading")
        (filter visible?)
        (mapv (fn [heading]
-               {:column (.getAttribute heading "data-column")
+               {:column (or (.getAttribute heading "data-column")
+                            (.getAttribute heading "data-lead"))
                 :colindex (.getAttribute heading "aria-colindex")
                 :left (.-left (.getBoundingClientRect heading))}))
        (sort-by :left)
@@ -118,7 +120,12 @@
 
 (def ^:private keys-of-cells
   #{"ArrowUp" "ArrowDown" "ArrowLeft" "ArrowRight" "Home" "End" "PageUp" "PageDown"
-    "Enter" "Escape"})
+    "Enter" "Escape" " "})
+
+(defn- select-control
+  "What selects the row of a cell, if it is one that can be selected."
+  [cell]
+  (.querySelector (.closest cell row-selector) "[aria-keyshortcuts=\"Space\"]"))
 
 (defn- for-active-cell?
   "True if a key is for the active cell, and not for the control that has the focus."
@@ -133,10 +140,12 @@
          (not (.-altKey native-event))
          (not (.-metaKey native-event))
          (or (not (.-ctrlKey native-event)) (= "Home" key) (= "End" key))
-         (or (not (.-shiftKey native-event)) (= "Enter" key))
+         (or (not (.-shiftKey native-event)) (= "Enter" key) (= " " key))
          (not (in-popover? cell element))
          (cond
            (= "Enter" key) (= cell element)
+           ;; On a control, it is for that.
+           (= " " key) (and (= cell element) (some? (select-control cell)))
            ;; It closes what is open first.
            (= "Escape" key) (and (not= element (focus-target cell))
                                  (nil? (.querySelector cell ":popover-open")))
@@ -163,12 +172,14 @@
         row (.closest cell row-selector)
         rows (rows-of grid)
         own-columns (mapv #(column-of headings %) (cells-in row))
-        button (when (or (= "PageUp" key) (= "PageDown" key))
-                 (page-button cell key))]
+        button (cond
+                 (= " " key) (select-control cell)
+                 (or (= "PageUp" key) (= "PageDown" key)) (page-button cell key))]
     {:type :data-grid.client/key-pressed
      :grid/id (grid-id-of cell)
      :key key
      :control? (.-ctrlKey native-event)
+     :shift? (.-shiftKey native-event)
      :row (.indexOf rows row)
      :rows (count rows)
      :column (column-of headings cell)

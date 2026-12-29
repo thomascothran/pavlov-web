@@ -2,6 +2,7 @@
   "Stands in for a browser: it keeps what the server's DOM ops set, and sends what
   a click would send."
   (:require [clojure.edn :as edn]
+            [clojure.string :as str]
             [clojure.test :refer [is]]
             [pavlov-data-grid.grid :as grid]
             [ring.websocket]))
@@ -16,11 +17,15 @@
           (recur (dec attempts))))))
 
 (defn- apply-op
+  "An op can be for several selectors, with a comma between them."
   [dom {:keys [selector kind member value args]}]
-  (case [kind member]
-    [:call "setAttribute"] (assoc-in dom [selector (first args)] (second args))
-    [:call "removeAttribute"] (update dom selector dissoc (first args))
-    (assoc-in dom [selector member] value)))
+  (reduce (fn [dom selector]
+            (case [kind member]
+              [:call "setAttribute"] (assoc-in dom [selector (first args)] (second args))
+              [:call "removeAttribute"] (update dom selector dissoc (first args))
+              (assoc-in dom [selector member] value)))
+          dom
+          (str/split selector #", ")))
 
 (defn dom
   "What the ops sent so far have set, as `{selector {property value}}`."
@@ -57,7 +62,10 @@
   "The first cell of each row shown."
   [browser grid-id]
   (mapv (comp parse-long second)
-        (re-seq #"role=\"row\"><div[^>]*>(\d+)<" (or (body browser grid-id) ""))))
+        (re-seq #"role=\"row\">(?:<div class=\"[^\"]*data-grid__lead\".*?</div>)?<div[^>]*>(\d+)<"
+                ;; Whatever other attributes the row has
+                (str/replace (or (body browser grid-id) "")
+                             #"role=\"row\"[^>]*>" "role=\"row\">"))))
 
 (defn loaded?
   "True when the grid waits for nothing."
@@ -96,6 +104,14 @@
                   :grid/id (name grid-id)
                   :params params}))
 
+(defn answers
+  "What the server sent for the clipboard, for each request, as `[count text]`."
+  [{:keys [!payloads]}]
+  (->> @!payloads
+       (map edn/read-string)
+       (filter #(= :data-grid.client/copy-answered (:type %)))
+       (mapv (juxt :count :text))))
+
 (defn view
   "The view that the server last confirmed, or nil if there was no need to."
   [{:keys [!payloads]} grid-id]
@@ -116,11 +132,12 @@
    (let [!payloads (atom [])]
      (with-redefs [ring.websocket/send (fn [_websocket payload]
                                          (swap! !payloads conj payload))]
-       (let [handler (grid/websocket-handler (grid/make-page {:grids grids
-                                                             :bthreads bthreads
-                                                             :client-events client-events}))
+       (let [page (grid/make-page {:grids grids
+                                   :bthreads bthreads
+                                   :client-events client-events})
+             handler (grid/websocket-handler page)
              listener (:ring.websocket/listener (handler (or request {})))
-             browser {:listener listener :!payloads !payloads}]
+             browser {:listener listener :!payloads !payloads :page page}]
          ((:on-open listener) ::websocket)
          (doseq [grid-id (keys grids)]
            (resume! browser grid-id (get views grid-id [])))

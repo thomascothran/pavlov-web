@@ -22,7 +22,10 @@
      ["/ws/"
       {:middleware [[origin/wrap-allowed-origin allowed-origins]]
        :get (fn [request]
-              ((grid/websocket-handler @page/page) request))}]])
+              ((grid/websocket-handler @page/page) request))}]
+     ["/export/:token"
+      {:get (fn [request]
+              ((grid/export-handler @page/page) request))}]])
    (ring/routes
     ;; Not "public", because the other example has one, and the development
     ;; server runs both from one classpath.

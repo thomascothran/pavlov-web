@@ -43,43 +43,45 @@
 
 (defn selected
   "What a page's query reads, as `[[key column-name]]`: the grid's columns by their
-  IDs, and then the source's columns that only custom cells need."
-  [{:keys [config cells]}]
+  IDs, then the source's columns that only custom cells need, and what features need."
+  [{:keys [config cells features]}]
   (let [columns (mapv (juxt :id view/column-name) (:columns config))]
-    (into columns
-          (comp (mapcat :needs)
-                (remove (set (map first columns)))
-                (distinct)
-                (map (juxt identity identity)))
-          (vals cells))))
+    (-> columns
+        (into (comp (mapcat :needs)
+                    (remove (set (map first columns)))
+                    (distinct)
+                    (map (juxt identity identity)))
+              (vals cells))
+        (into (mapcat #(% config)) (keep :reads features)))))
 
 (defn- base-query
   "The first page, without any features. `:result` is not SQL. It says what the rows
   are: `:keys` names the values of a row, and `:group-by` is the column whose groups
   they are, if they are groups."
-  [{{:keys [source row-key page-size]} :config :as grid}]
-  (cond-> {:result {:keys (mapv first (selected grid))}
-           :select (mapv second (selected grid))
+  [{{:keys [source row-key page-size]} :config} selected]
+  (cond-> {:result {:keys (mapv first selected)}
+           :select (mapv second selected)
            :from [(from source)]
            :limit page-size}
     (seq row-key) (assoc :order-by (mapv vector row-key))))
 
 (defn- apply-parts
   "Let each feature change the query, in the order of the grid's features. They
-  find the dialect in the config that they get."
-  [query {:keys [config dialect features]} parts]
+  find the dialect in the config that they get. `feature->sql` returns a feature's
+  functions."
+  [query {:keys [config dialect features]} parts feature->sql]
   (let [config (assoc config :dialect dialect)]
     (reduce (fn [query [part change-query]]
               (if (contains? parts part)
                 (change-query query (get parts part) config)
                 query))
             query
-            (mapcat :sql features))))
+            (mapcat feature->sql features))))
 
 (defn- compiled
   [grid scope parts]
-  (-> (base-query grid)
-      (apply-parts grid parts)
+  (-> (base-query grid (selected grid))
+      (apply-parts grid parts :sql)
       ;; After the features, so that none can leave it out.
       (view/add-condition scope)))
 
@@ -107,6 +109,41 @@
                                :data_grid_groups]]}
                       (assoc query :select total)))
      :result result}))
+
+(defn- with-keys
+  "A condition for the rows that have one of some keys, which are maps from the database's
+  names to values."
+  [row-key row-keys]
+  (let [[column-name] row-key
+        values (map column-name row-keys)]
+    (if (and (= 1 (count row-key)) (seq values) (every? some? values))
+      [:in column-name values]
+      (into [:or [:= [:inline 1] [:inline 0]]]
+            (for [row-key row-keys]
+              (into [:and]
+                    (for [[column-name value] row-key]
+                      (if (nil? value)
+                        [:is column-name nil]
+                        [:= column-name value]))))))))
+
+(defn all-rows-query
+  "The query for rows that leave the grid: those of all pages, never groups, and with only
+  the columns that show. `:row-keys` limits them to the rows with these keys, whatever the
+  filters are now. Return `{:query [sql & params] :columns ids}`.
+
+  A feature whose part has another meaning here than on a page has an SQL function for it
+  in `:all-rows-sql`."
+  [{:keys [config] :as grid} scope {:keys [parts row-keys limit]}]
+  (let [{:keys [result] :as query}
+        (-> (base-query grid (mapv (juxt :id view/column-name) (:columns config)))
+            (apply-parts grid parts #(merge (:sql %) (:all-rows-sql %)))
+            (dissoc :limit :offset)
+            (cond->
+             row-keys (assoc :where (with-keys (:row-key config) row-keys))
+             limit (assoc :limit limit))
+            (view/add-condition scope))]
+    {:query (render grid (dissoc query :result))
+     :columns (:keys result)}))
 
 (defn columns-query
   "A query that has every column of the source and no rows. `grid` needs only a

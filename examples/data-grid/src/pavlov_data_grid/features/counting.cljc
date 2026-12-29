@@ -44,7 +44,8 @@
       (fn [{answer :event}]
         {:bid {:request #{{:type :data-grid/total-changed
                            :grid/id grid-id
-                           :total (:total answer)}}}
+                           :total (:total answer)
+                           :group-by (:group-by answer)}}}
          :state answer})
       (fn [{answer :state}]
         {:bid {:request #{(view/send-ops
