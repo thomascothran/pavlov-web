@@ -71,7 +71,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
    :timeout-seconds 10})
 
 (def telemetry-grid
-  (data-grid/make-grid telemetry
+  (grid/make-grid telemetry
     {:datasource ds
      :dialect    :postgres
      :scope      (fn [request] [:= :tenant_id (get-in request [:session :tenant])])
@@ -79,7 +79,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
                                      [:a.badge {:href (str "/regions/" value)} value])}}}))
 
 (def page
-  (data-grid/make-page
+  (grid/make-page
     {:grids    {:telemetry telemetry-grid}   ; grid ID -> grid
      :bthreads (fn [request] {...})}))
 ```
@@ -191,7 +191,7 @@ On the server a feature is a plain map, and a grid is a vector of them:
    :sql           {:sort add-sort}}) ; part -> (fn [query value config])
 
 (make-grid config {:datasource ds
-                   :features   (conj data-grid/default-features my-feature)})
+                   :features   (conj grid/default-features my-feature)})
 ```
 
 This is data to merge, not a framework: bthreads are ordinary `b/scenario` and
@@ -302,7 +302,8 @@ this too.
 | `pavlov_data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
 | `pavlov_data_grid/client.cljs` | Starts the browser bprogram and its connection |
 | `pavlov_data_grid/client/*.cljc` | One file for each browser bthread, plus translators |
-| `pavlov_data_grid/routes.clj` | Page fragment, WebSocket and export routes |
+| `pavlov_data_grid/client_events.clj` | Parses what browsers send, with a schema built from the config |
+| `pavlov_data_grid/routes.clj` | WebSocket and export routes |
 | `pavlov_data_grid_demo/` | Server, config, demo data, page |
 | `resources/pavlov_data_grid_public/css/data-grid.css` | Structure and themes |
 
@@ -318,6 +319,7 @@ function passed in, so features do not depend on Chassis.
 | `drag-column` | Drop marker during the drag. Sends the new order on drop |
 | `active-cell` | Arrow keys must move focus at once, and focus must survive a new page |
 | `connection-status` | The server cannot report its own absence |
+| `forward-events` | Sends the grid's events to the server, once each |
 | `resume` | After a reconnect, sends back the last view the server confirmed |
 | `url` | Only the browser has the address bar. Keeps the confirmed view there |
 
@@ -402,7 +404,9 @@ on reconnect.
 
 - While loading, nothing is blocked. A new intent replaces the running query.
 - While offline, the grid is marked `inert`, so no events arise. It must not use
-  the example's `make-forward-events-bthread`, which keeps events while offline.
+  a bthread like the `make-forward-events-bthread` of `examples/web`, which
+  keeps events while offline. The grid's own `forward-events` sends each event
+  once, and drops it if there is no connection.
 
 ### Results that arrive late
 
@@ -420,6 +424,9 @@ any type or width never go through the browser.
 
 ### Safety
 
+- Squint has no keywords, so the browser sends event types and IDs as strings. The
+  parser turns them back into keywords only where the schema has one, and drops
+  any key or event that it does not name.
 - Identifiers come from the config, looked up by column ID. An unknown ID is
   rejected by the event schema, and the SQL compiler throws if it sees one.
 - Values are parsed to the column's type and sent as parameters. Bad input shows
@@ -427,7 +434,7 @@ any type or width never go through the browser.
 - `%` and `_` in a "contains" filter are escaped.
 - Chassis escapes cell contents. Tests include markup in data and in labels.
 - Database error messages are logged. The browser gets a general one.
-- The WebSocket checks the origin, as the other examples do. Authentication
+- The WebSocket checks the origin, in the demo's middleware. Authentication
   belongs to the host app, as middleware on the grid's routes.
 - The grid only builds `select`. We cannot rely on read-only connections, because
   DuckDB's driver refuses them, so the README will advise a read-only role.
@@ -519,7 +526,7 @@ the database does:
 
 - **Cyber** is the default: near-black panels, cyan and magenta edges, glowing
   active cell, a scan line across the grid while a query runs, and monospaced
-  figures. It uses the palette of the existing pages.
+  figures. It uses the palette of the pages in `examples/web`.
 - **Paper**, a plain light theme, ships too. It proves that theming works, and is
   a sensible start for a business app.
 - `:class` on the grid and on columns is added to the generated classes. State is
@@ -583,7 +590,8 @@ hold up every other virtual thread.
 `/` shows 1,000,000 rows of made-up network telemetry, produced by one
 DuckDB `create table` statement. That took about a quarter of a second in our
 test. Each server process gets its own temporary file, because DuckDB lets only one
-process write to a file, and the browser tests run beside the dev server.
+process write to a file, and the browser tests run beside the dev server. A second
+grid shows only the critical nodes, from a query with a parameter.
 
 `/orders` has two linked grids in the Paper theme: selecting an order
 shows its lines. One reads a query with a join, and has status badges as custom
@@ -620,7 +628,9 @@ Each ends with something that runs, with all suites passing.
       grids, each listing 50 rows, over one WebSocket.
 - [ ] **1. Config and paging.** Config checks, column types, SQL compiler, count,
       page controls, cancelling, timeouts, errors. PostgreSQL in CI. The feature
-      map and coupling test, with `paging` as the first feature.
+      map, with `paging` as the first feature. The first events from the browser,
+      so also `forward-events` and their parser. The coupling test exists, and
+      gains the rule that features do not require each other.
 - [ ] **2. Sorting and filtering.** Including sorting by several columns. The view
       in the URL, with `resume`. The `conditions` feature.
 - [ ] **3. Look.** Cyber and Paper themes, loading, empty and error states.
