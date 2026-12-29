@@ -4,6 +4,8 @@
   (:require [pavlov-data-grid.client.active-cell :as active-cell]
             [pavlov-data-grid.client.active-cell-events :as active-cell-events]
             [pavlov-data-grid.client.address :as address]
+            [pavlov-data-grid.client.connection-events :as connection-events]
+            [pavlov-data-grid.client.connection-status :as connection-status]
             [pavlov-data-grid.client.drag-column :as drag-column]
             [pavlov-data-grid.client.drag-events :as drag-events]
             [pavlov-data-grid.client.forward-events :as forward-events]
@@ -54,16 +56,18 @@
         views (if address? (address/fragment->views grid-ids (fragment)) {})
         !program (atom nil)
         submit! (fn [event] (bp/submit-event! @!program event))
-        {:keys [bridge-bthread start! cleanup!]}
+        {:keys [bridge-bthread transport start! cleanup!]}
         (websocket-connection/make-browser-websocket-connection!
          {:ws-path ws-path
           :submit! submit!
           :heartbeat-interval-ms 20000})
-        cells (active-cell-events/make-cells submit!)]
+        cells (active-cell-events/make-cells submit!)
+        outage (connection-events/make-outage submit!)]
     (reset! !program
             (bp/make-program!
              (cond->
               {:active-cell (active-cell/make-active-cell-bthread)
+               :connection-status (connection-status/make-connection-status-bthread)
                :dom-op (dom/make-dom-op-bthread #(.querySelectorAll js/document %))
                :dom-event-redirect (dom/make-dom-event-redirect-bthread)
                :drag-column (drag-column/make-drag-column-bthread)
@@ -74,7 +78,8 @@
                :server-bridge bridge-bthread}
                address? (assoc :address (address/make-address-bthread grid-ids views)))
              {:subscribers {:active-cell (:move! cells)
-                            :address replace-address!}}))
+                            :address replace-address!
+                            :outage (:follow! outage)}}))
     (start!)
     (let [detach! (dom/attach-dom-events!
                    {:submit! submit!
@@ -85,13 +90,19 @@
           ;; A link to another view of this page does not load the page again.
           open-address! (fn []
                           (submit! {:type :data-grid.client/address-opened
-                                    :views (address/fragment->views grid-ids (fragment))}))]
+                                    :views (address/fragment->views grid-ids (fragment))}))
+          ;; Without a network the socket stays open, and only the heartbeat would show it,
+          ;; after 20 to 40 seconds. The browser often knows at once.
+          leave-network! (fn [] ((:close! transport)))]
+      (.addEventListener js/window "offline" leave-network!)
       (when address?
         (.addEventListener js/window "hashchange" open-address!))
       (fn []
         (.removeEventListener js/window "hashchange" open-address!)
+        (.removeEventListener js/window "offline" leave-network!)
         (detach!)
         (detach-cells!)
         (detach-drag!)
         (detach-resize!)
+        ((:stop! outage))
         (cleanup!)))))

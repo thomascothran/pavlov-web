@@ -1346,6 +1346,84 @@
     color: var(--dg-accent);
   }
 
+  /* Without a connection. The rows from before can still be read. */
+
+  .data-grid > :is(.data-grid__toolbar, .data-grid__frame, .data-grid__footer) {
+    transition:
+      opacity 200ms,
+      filter 200ms;
+  }
+
+  .data-grid[data-connection="lost"]
+    > :is(.data-grid__toolbar, .data-grid__frame, .data-grid__footer) {
+    filter: grayscale(0.85);
+    opacity: 0.45;
+  }
+
+  /* A list that was open is above the grid, and does not dim with it. It hides rows, so
+     it must not be transparent. */
+  .data-grid[data-connection="lost"] [popover] {
+    filter: grayscale(0.85);
+    color: var(--dg-text-dim);
+  }
+
+  /* No query is running, whatever it was when the connection dropped. */
+  .data-grid[data-connection="lost"] .data-grid__frame .data-grid__body {
+    opacity: 1;
+  }
+
+  .data-grid[data-connection="lost"] .data-grid__frame::after,
+  .data-grid[data-connection="lost"] .data-grid__table .data-grid__header::after {
+    animation: none;
+    opacity: 0;
+  }
+
+  .data-grid__connection {
+    position: absolute;
+    z-index: 5;
+    top: 50%;
+    left: 50%;
+    margin: 0;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+  }
+
+  .data-grid__connection:not(:empty) {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: max-content;
+    max-width: calc(100% - 2rem);
+    padding: 0.75rem 1.25rem;
+    border: 1px solid var(--dg-warn);
+    border-radius: var(--dg-radius-control);
+    background: var(--dg-bg-raised);
+    box-shadow:
+      0 0 1.75rem color-mix(in srgb, var(--dg-warn) calc(var(--dg-glow) * 0.6), transparent),
+      0 0.5rem 1.5rem rgb(0 0 0 / 0.18);
+    color: var(--dg-text-strong);
+    font-size: 1.077em;
+    letter-spacing: 0.02em;
+    animation: data-grid-enter 200ms backwards;
+  }
+
+  .data-grid__connection:not(:empty)::before {
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--dg-warn);
+    box-shadow: 0 0 0.625rem color-mix(in srgb, var(--dg-warn) var(--dg-glow), transparent);
+    content: "";
+    animation: data-grid-pulse 1.2s ease-in-out infinite alternate;
+  }
+
+  @keyframes data-grid-pulse {
+    to {
+      opacity: 0.25;
+    }
+  }
+
   /* Footer */
 
   .data-grid__footer {

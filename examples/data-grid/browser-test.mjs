@@ -1045,6 +1045,183 @@ test("the pager moves one grid, and leaves the other alone", () =>
     );
   }));
 
+// Replace the page's WebSocket, so that the test says when it can connect again.
+function holdConnections() {
+  const Real = window.WebSocket;
+  window.connections = "open";
+  window.WebSocket = class {
+    constructor(...args) {
+      if (window.connections === "open") return new Real(...args);
+      setTimeout(() => this.onclose?.({}));
+    }
+    close() {}
+  };
+}
+
+const offlineParts =
+  ".data-grid__toolbar, .data-grid__header, .data-grid__body, .data-grid__notice, .data-grid__footer";
+
+test("the grids stop while offline, and say so if it lasts", () =>
+  withPage(async (page) => {
+    const grid = '[data-grid-id="telemetry"] ';
+    const from = `${grid}[data-column="node"] .data-grid__filter-from`;
+    const nodes = rowReader(page, "telemetry");
+    const messages = () =>
+      page.$$eval(".data-grid__connection", (all) => all.map((e) => e.textContent));
+    const inert = () =>
+      page.$$eval(offlineParts, (all) => [...new Set(all.map((e) => e.inert))]);
+    const focused = () =>
+      page.evaluate(() => {
+        const element = document.activeElement;
+        return element.className || element.tagName;
+      });
+    const disconnect = () =>
+      page.evaluate(() => {
+        window.connections = "closed";
+        window.appSockets.at(-1).close();
+      });
+    const lasting = () =>
+      page.waitForSelector('[data-connection="lost"] .data-grid__connection:not(:empty)');
+    const reconnect = async () => {
+      await page.evaluate(() => (window.connections = "open"));
+      await page.waitForFunction(
+        (parts) => [...document.querySelectorAll(parts)].every((e) => !e.inert),
+        { timeout: 12_000 },
+        offlineParts,
+      );
+    };
+    await nodes.until((rows) => rows.length === 50);
+    await page.evaluate(holdConnections);
+    assert.deepEqual(await inert(), [false]);
+
+    // Text that has not become the view yet. The box and the rows agree afterwards.
+    await page.type(from, "0000007");
+    await disconnect();
+    await page.waitForFunction(
+      (parts) => [...document.querySelectorAll(parts)].every((e) => e.inert),
+      {},
+      offlineParts,
+    );
+    assert.deepEqual(await messages(), ["", ""]);
+    await lasting();
+    assert.deepEqual(await messages(), Array(2).fill("Connection lost. Reconnecting…"));
+    // The rows are there to read, also those further down.
+    assert.ok((await nodes.read()).length > 0);
+    const table = await page.$(`${grid}.data-grid__table`);
+    const box = await table.boundingBox();
+    await page.mouse.move(box.x + 200, box.y + 200);
+    await page.mouse.wheel({ deltaY: 300 });
+    await page.waitForFunction((table) => table.scrollTop > 0, {}, table);
+    // The mouse and the keyboard reach nothing in it.
+    assert.equal(await focused(), "BODY");
+    await page.mouse.click(box.x + 60, box.y + 20);
+    await page.keyboard.type("5");
+    await reconnect();
+    assert.deepEqual(await messages(), ["", ""]);
+    await page.waitForFunction(
+      (from) => document.activeElement.matches(from),
+      {},
+      from,
+    );
+    await page.waitForFunction(
+      (from) => location.hash.includes("node") === (document.querySelector(from).value !== ""),
+      {},
+      from,
+    );
+    const typed = await page.$eval(from, (input) => input.value);
+    await nodes.until((rows) =>
+      typed === "" ? rows.length === 50 : rows.every((row) => row[0].includes(typed)),
+    );
+
+    // The keyboard is where it was, although the rows are new.
+    await page.click(from, { count: 3 });
+    await page.keyboard.press("Backspace");
+    await nodes.until((rows) => rows.length === 50);
+    await page.click(`${rows("telemetry")}:nth-child(4) > :nth-child(3)`);
+    const cell = () =>
+      page.evaluate(() => {
+        const { activeElement } = document;
+        const row = activeElement.closest(".data-grid__row");
+        return row && [row.getAttribute("aria-rowindex"), activeElement.ariaColIndex];
+      });
+    const place = await cell();
+    await disconnect();
+    await lasting();
+    assert.equal(await cell(), null);
+    await page.evaluate(() => {
+      window.replaced = false;
+      new MutationObserver(() => (window.replaced = true)).observe(
+        document.querySelector(".data-grid__body"),
+        { childList: true },
+      );
+    });
+    await reconnect();
+    await page.waitForFunction(() => window.replaced);
+    await sleep(100);
+    assert.deepEqual(await cell(), place);
+    await page.keyboard.press("ArrowDown");
+    await sleep(100);
+    assert.equal(Number((await cell())[0]), Number(place[0]) + 1);
+
+    // A button of the footer, and a number that was not entered yet.
+    await page.focus(`${grid}.data-grid__page-number`);
+    await page.keyboard.type("9");
+    await disconnect();
+    await lasting();
+    await reconnect();
+    await page.waitForFunction(
+      (input) => document.querySelector(input).value === "1",
+      {},
+      `${grid}.data-grid__page-number`,
+    );
+    assert.match(await focused(), /data-grid__page-number/);
+
+    // The focus stays where the user has taken it meanwhile.
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML("afterbegin", "<button id=elsewhere>x</button>"),
+    );
+    await disconnect();
+    await lasting();
+    await page.focus("#elsewhere");
+    await reconnect();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "elsewhere");
+  }));
+
+test("a short drop says nothing, and the browser reports a lost network", () =>
+  withPage(async (page) => {
+    await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
+    await page.evaluate(() => {
+      window.said = [];
+      window.stopped = false;
+      const observer = new MutationObserver((changes) => {
+        for (const { target } of changes) {
+          if (target.inert) window.stopped = true;
+          if (target.matches(".data-grid__connection") && target.textContent)
+            window.said.push(target.textContent);
+        }
+      });
+      observer.observe(document.body, {
+        attributes: true,
+        attributeFilter: ["inert"],
+        childList: true,
+        subtree: true,
+      });
+      // The socket itself does not close.
+      window.dispatchEvent(new Event("offline"));
+    });
+    await page.waitForFunction(
+      (parts) =>
+        window.appSockets.length === 2 &&
+        [...document.querySelectorAll(parts)].every((e) => !e.inert),
+      {},
+      offlineParts,
+    );
+    // Longer than the message would have waited.
+    await sleep(700);
+    assert.ok(await page.evaluate(() => window.stopped));
+    assert.deepEqual(await page.evaluate(() => window.said), []);
+  }));
+
 test("a click while offline is not sent later", () =>
   withPage(async (page) => {
     const pager = '[data-grid-id="telemetry"] .data-grid__';

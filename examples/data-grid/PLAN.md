@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phases 0 to 5b are done, and phase 5c is next. See [Phases](#phases).
+Status: phases 0 to 5 are done, and phase 6 is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `columns`,
@@ -378,7 +378,7 @@ this too.
 | `pavlov_data_grid/export.clj` | CSV streaming |
 | `pavlov_data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
 | `pavlov_data_grid/client.cljs` | Starts the browser bprogram and its connection |
-| `pavlov_data_grid/client/` | One file for each browser bthread. Also `drag_events.cljs`, which tells `drag-column` what the pointer does, and `translate_click.cljc`, which adds the Shift key |
+| `pavlov_data_grid/client/` | One file for each browser bthread. Also `drag_events.cljs`, which tells `drag-column` what the pointer does, `connection_events.cljs`, which has the clock and the focus for `connection-status`, and `translate_click.cljc`, which adds the Shift key |
 | `pavlov_data_grid/client_events.clj` | Parses what browsers send, with the schemas of the features |
 | `pavlov_data_grid/routes.clj` | WebSocket and export routes |
 | `pavlov_data_grid_demo/` | Server, config, demo data, page |
@@ -397,12 +397,12 @@ and change them with DOM ops. So neither depends on Chassis.
 | `resize-column` | Must follow the pointer. Keeps the widths, which the server has no use for |
 | `drag-column` | Must follow the pointer. Sends the column and its place once, on drop |
 | `active-cell` | Arrow keys must move focus at once, and focus must survive a new page |
-| `connection-status` | The server cannot report its own absence |
+| `connection-status` | The server cannot report its own absence. See [Without a connection](#without-a-connection) |
 | `forward-events` | Sends the grid's events to the server, once each |
 | `resume` | Begins each connection with the last view the server confirmed |
 | `address` | Only the browser has the address bar. Keeps the confirmed view there |
 
-All but `connection-status` exist. They follow the same coupling rules. Everything else is
+They follow the same coupling rules. Everything else is
 forwarded to the server.
 
 `forward-events` has no list of events, which each new feature would have to
@@ -521,10 +521,32 @@ once the block ends. We tested this. Clicks made during an outage would all fire
 on reconnect.
 
 - While loading, nothing is blocked. A new intent replaces the running query.
-- While offline, the grid will be marked `inert`, so no events arise. It must not use
+- While offline, the grid is `inert`, so no events arise. It must not use
   a bthread like the `make-forward-events-bthread` of `examples/web`, which
   keeps events while offline. The grid's own `forward-events` sends each event
   once, and drops it if there is no connection.
+
+### Without a connection
+
+The page reconnects by itself, and `resume` brings the views back. Until then:
+
+- The controls and rows of all grids are `inert` at once, also before the first
+  connection. The message is not, or a screen reader could not read it. Neither is the
+  table around the rows, so the user can still scroll it.
+- The message and the dimming wait half a second. A page usually reconnects sooner, and
+  then only the rows load again. The clock is in `connection-events`, and tells the
+  bthread with an event.
+- `inert` takes the focus away. `connection-events` keeps the element that had it, and
+  gives it back, unless the user has gone elsewhere. If new rows then replace a cell,
+  `active-cell` takes over, as for any new page.
+- Each connection begins with the last view that the server confirmed. Text typed just
+  before the drop, which had not become the view yet, is gone from its box as well. So
+  the box and the rows agree.
+- A lost network does not close the socket. The browser's `offline` event closes it at
+  once. If the browser does not notice, for example when the server's machine is gone,
+  the heartbeat does after 20 to 40 seconds. Clicks do nothing in that time.
+- The waits between attempts go up to 10 seconds, so a grid can take that long to come
+  back after a long outage.
 
 ### Results that arrive late
 
@@ -1040,8 +1062,8 @@ Each ends with something that runs, with all suites passing.
       screen.
 - [x] **5b. Keyboard.** The active cell, and the [keys](#accessibility-and-keys) that
       move it, sort, and open and close groups. The focus survives a new page of rows.
-- [ ] **5c. Connection.** The grid says when it is offline or reconnecting, and is
-      `inert` until it is connected again.
+- [x] **5c. Connection.** The grid says when it is offline or reconnecting, and is
+      `inert` until it is connected again. The focus is then where it was.
 - [ ] **6. Selection and export.** Linked grids, driven by selection.
 - [ ] **7. Reuse.** Second demo, model checks in full, and a README on using the
       grid in another project.

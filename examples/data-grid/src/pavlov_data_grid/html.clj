@@ -196,5 +196,8 @@
      [:footer {:class "data-grid__footer"}
       (for [controls (keep :controls features)]
         (controls grid-id config))]
+     ;; Filled in by the browser when it has no connection. It stands apart from what is
+     ;; `inert` then.
+     [:p {:class "data-grid__connection" :role "status"}]
      ;; What follows the pointer during a drag.
      [:div {:class "data-grid__ghost" :aria-hidden "true" :hidden true}]]))
