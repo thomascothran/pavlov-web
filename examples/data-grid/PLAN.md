@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phases 0 to 4c are done, and phase 5 is next. See [Phases](#phases).
+Status: phases 0 to 4c are done, and phase 5a is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `grouping` and
@@ -694,7 +694,7 @@ What the user can do, with the phase in which it comes:
 - It knows nothing about grouping. The markup says what can be dragged, with
   `pavlov-drag` and `pavlov-drag-label`, and where to: `pavlov-accepts` lists the columns
   that a place takes, and its `pavlov-send` is the event for a drop. The browser adds the
-  `:column`, and the column that it comes `:before`, if there is one. Phase 5 can use the
+  `:column`, and the column that it comes `:before`, if there is one. Phase 5a can use the
   same for reordering columns.
 - The server keeps `pavlov-accepts` up to date. It leaves out a column that is in the
   focus, and new ones when there is no room for more. The bar lights up only for what it
@@ -811,7 +811,7 @@ database does:
   brackets on two corners, glowing headings for sorted columns, and rows that fade in.
   While a query runs, a light runs along the header and another sweeps down the
   grid. Both wait 150 ms, so that a quick query does not flash. It uses the palette of
-  the pages in `examples/web`. The glowing active cell comes with that, in phase 5.
+  the pages in `examples/web`. The glowing active cell comes with that, in phase 5b.
 - **Paper** is a plain light theme. It proves that theming works, and is a sensible
   start for a business app. It has no glow, corners or sweep.
 - The text colors of both have a contrast of at least 4.5 to 1 with the backgrounds of
@@ -837,7 +837,8 @@ database does:
 
 `role="grid"`, with `aria-rowcount`, `aria-colcount`, `aria-sort`, and one tab
 stop. So far there are `aria-colcount` and `aria-sort`, and headings and filters are
-ordinary controls that Tab reaches one by one. The rest comes in phase 5.
+ordinary controls that Tab reaches one by one. The rest comes in phase 5b, except for
+selecting rows, which comes in phase 6.
 
 | Key | Action |
 | --- | --- |
@@ -846,8 +847,8 @@ ordinary controls that Tab reaches one by one. The rest comes in phase 5.
 | Enter on a header or group | Sort, or open and close |
 | Space on a row | Select |
 
-Column resize and reorder also get column menu entries, because a drag cannot be
-done from a keyboard.
+Column resize and reorder also get column menu entries in phase 5a, because a drag
+cannot be done from a keyboard.
 
 ## CSV export
 
@@ -966,8 +967,15 @@ Each ends with something that runs, with all suites passing.
 - [x] **4b. Large groups.** A pager for each open group, the limit on open groups,
       groups that stay open when the rows are sorted, and focus.
 - [x] **4c. Dragging** a heading to the group bar, and a chip to another place in it.
-- [ ] **5. Browser bthreads.** Column resize, reorder and hide. Active cell.
-      Offline and reconnecting.
+- [ ] **5a. Columns.** Resize by dragging the edge of a heading. Reorder by dragging a
+      heading along the header, with the drag of 4c. Hide columns, and show them again.
+      A menu on each heading does all of these too, for the keyboard and for touch.
+      Links keep the order and what is hidden, but not the widths, which depend on the
+      screen.
+- [ ] **5b. Keyboard.** The active cell, and the [keys](#accessibility-and-keys) that
+      move it, sort, and open and close groups. The focus survives a new page of rows.
+- [ ] **5c. Connection.** The grid says when it is offline or reconnecting, and is
+      `inert` until it is connected again.
 - [ ] **6. Selection and export.** Linked grids, driven by selection.
 - [ ] **7. Reuse.** Second demo, model checks in full, and a README on using the
       grid in another project.
