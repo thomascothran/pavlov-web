@@ -1,4 +1,4 @@
-(ns pavlov-web-example.data-grid.connection
+(ns pavlov-data-grid.connection
   "One bprogram for each WebSocket. This namespace knows nothing of grids."
   (:require [ring.websocket]
             [tech.thomascothran.pavlov.bprogram :as bp]

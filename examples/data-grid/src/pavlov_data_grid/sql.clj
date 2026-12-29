@@ -1,4 +1,4 @@
-(ns pavlov-web-example.data-grid.sql
+(ns pavlov-data-grid.sql
   "Build a grid's SQL from its config. Names come only from the config, and
   values are always parameters."
   (:require [honey.sql :as honey]))

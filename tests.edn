@@ -1,5 +1,7 @@
 #kaocha/v1
  {:tests [{:id :unit
-           :source-paths ["modules/pavlov-web/src" "examples/web/src"]
-           :test-paths ["modules/pavlov-web/test" "examples/web/test"]
+           :source-paths ["modules/pavlov-web/src" "examples/web/src"
+                         "examples/data-grid/src"]
+           :test-paths ["modules/pavlov-web/test" "examples/web/test"
+                       "examples/data-grid/test"]
            :ns-patterns [".*"]}]}

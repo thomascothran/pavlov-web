@@ -1,8 +1,8 @@
-(ns pavlov-web-example.data-grid.db
+(ns pavlov-data-grid.db
   "Run a grid's queries outside its bprogram."
   (:require [next.jdbc :as jdbc]
             [next.jdbc.result-set :as result-set]
-            [pavlov-web-example.data-grid.sql :as sql]
+            [pavlov-data-grid.sql :as sql]
             [tech.thomascothran.pavlov.io :as io])
   (:import (java.util.concurrent ExecutorService Executors ThreadFactory)))
 

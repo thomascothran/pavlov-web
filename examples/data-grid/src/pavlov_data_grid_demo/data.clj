@@ -1,4 +1,4 @@
-(ns pavlov-web-example.data-grid-demo.data
+(ns pavlov-data-grid-demo.data
   "A million rows of made-up network telemetry, in DuckDB."
   (:require [next.jdbc :as jdbc])
   (:import (java.nio.file Files)

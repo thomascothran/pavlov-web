@@ -1,9 +1,9 @@
-(ns pavlov-web-example.data-grid.grid-test
+(ns pavlov-data-grid.grid-test
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
-            [pavlov-web-example.data-grid.grid :as grid]
+            [pavlov-data-grid.grid :as grid]
             [ring.websocket]))
 
 (def ^:private config

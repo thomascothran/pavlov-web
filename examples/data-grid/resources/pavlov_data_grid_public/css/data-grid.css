@@ -1,6 +1,6 @@
 /* The data grid's structure and default look. Set the --dg- variables on
    .data-grid to change it. Your own CSS wins, because these rules are in a
-   layer. The full themes come later: see data_grid/PLAN.md. */
+   layer. The full themes come later: see PLAN.md. */
 @layer data-grid {
   .data-grid {
     --dg-bg: #0e0e0e;

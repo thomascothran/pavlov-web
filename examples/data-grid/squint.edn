@@ -1,0 +1,6 @@
+{:paths ["src"
+         "../../modules/pavlov-web/src"
+         "../../../pavlov/modules/pavlov/src"]
+ :output-dir "out/js"
+ :extension "js"
+ :main [pavlov-data-grid-demo.client]}

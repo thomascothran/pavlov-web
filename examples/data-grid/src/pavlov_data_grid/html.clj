@@ -1,4 +1,4 @@
-(ns pavlov-web-example.data-grid.html
+(ns pavlov-data-grid.html
   "The grid's markup, and the DOM ops that fill it in."
   (:require [dev.onionpancakes.chassis.core :as chassis]))
 

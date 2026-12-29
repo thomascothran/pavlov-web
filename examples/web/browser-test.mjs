@@ -251,21 +251,6 @@ for (const { name, suffix } of compilers) {
   });
 }
 
-// The data grid page uses only the Squint bundle.
-test("two data grids load over one WebSocket", () =>
-  withPage("/data-grid", async (page) => {
-    const rows = (id) => `[data-grid-id="${id}"] .data-grid__body .data-grid__row`;
-    for (const id of ["telemetry", "critical-nodes"]) {
-      await page.waitForSelector(rows(id), { timeout: 10_000 });
-      assert.equal((await page.$$(rows(id))).length, 50);
-    }
-    assert.equal(
-      await page.$eval(rows("telemetry"), (row) => row.firstChild.textContent),
-      "SYNTH-0000001",
-    );
-    assert.equal(await page.evaluate(() => window.appSockets.length), 1);
-  }));
-
 test("clicks made while the server is down arrive after it restarts", () =>
   openGame("", (cljsPage) =>
     openGame("-squint", async (squintPage) => {

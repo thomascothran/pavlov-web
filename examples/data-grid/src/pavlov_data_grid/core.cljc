@@ -1,4 +1,4 @@
-(ns pavlov-web-example.data-grid.core
+(ns pavlov-data-grid.core
   "The bthreads that every grid has. Each one waits only for its own grid's
   events, because a page's grids share one bprogram."
   (:require [tech.thomascothran.pavlov.bthread :as b]))

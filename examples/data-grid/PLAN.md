@@ -10,7 +10,7 @@ row selection and CSV export.
 
 The grid is generic. A config map names the source, the columns and what each
 column allows, and the bthreads, SQL and HTML are all built from it. To use it in
-another project, copy `data_grid/` and its stylesheet, and write a config.
+another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a config.
 
 ### Rules
 
@@ -21,11 +21,10 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 3. A client can name only what the config allows. No client text becomes SQL
    text.
 4. All styling is through classes and CSS variables. No Tailwind and no CDN.
-5. Code in `data_grid/` requires nothing from the rest of the example app. The
-   demo that uses it lives in `data_grid_demo/`. A test enforces this, because it
+5. Code in `pavlov_data_grid/` requires nothing from the demo that uses it, which
+   lives in `pavlov_data_grid_demo/`. A test enforces this, because it
    is what makes copying the folder work.
-6. Its browser code is compiled with Squint only. The other pages also have a
-   ClojureScript version.
+6. Its browser code is compiled with Squint only.
 7. Each feature is a module of small bthreads. Features share events and nothing
    else. See [Modules](#modules).
 
@@ -33,7 +32,7 @@ another project, copy `data_grid/` and its stylesheet, and write a config.
 
 | Question | Decision |
 | --- | --- |
-| Where the code lives | Inside `examples/web`, not a new module |
+| Where the code lives | Its own app, `examples/data-grid` |
 | Server runtime for each connection | Written here with no grid knowledge, to move into pavlov-web later (step 6 of `todo.md`) |
 | First version includes | Column layout, keyboard navigation, row selection, CSV export |
 | Databases | DuckDB and PostgreSQL are supported and tested. Others need a dialect entry |
@@ -291,20 +290,21 @@ this too.
 
 | File | Contents |
 | --- | --- |
-| `data_grid/config.clj` | Config schema, defaults, column types from metadata |
-| `data_grid/view.cljc` | Pure functions and event constructors shared by features |
-| `data_grid/core.cljc` | The `query`, `rows` and `notices` bthreads |
-| `data_grid/features/*.cljc` | One file for each feature in the table |
-| `data_grid/grid.clj` | Merges features and config into a grid |
-| `data_grid/sql.clj` | Runs the features' SQL functions, with the dialect map |
-| `data_grid/db.clj` | Runs, times out and cancels queries |
-| `data_grid/html.clj` | Chassis markup for the shell, headers and rows |
-| `data_grid/export.clj` | CSV streaming |
-| `data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
-| `data_grid/client/*.cljc` | One file for each browser bthread, plus translators |
-| `data_grid/routes.clj` | Page fragment, WebSocket and export routes |
-| `data_grid_demo/` | Config, demo data, page |
-| `resources/public/css/data-grid.css` | Structure and themes |
+| `pavlov_data_grid/config.clj` | Config schema, defaults, column types from metadata |
+| `pavlov_data_grid/view.cljc` | Pure functions and event constructors shared by features |
+| `pavlov_data_grid/core.cljc` | The `query`, `rows` and `notices` bthreads |
+| `pavlov_data_grid/features/*.cljc` | One file for each feature in the table |
+| `pavlov_data_grid/grid.clj` | Merges features and config into a grid |
+| `pavlov_data_grid/sql.clj` | Runs the features' SQL functions, with the dialect map |
+| `pavlov_data_grid/db.clj` | Runs, times out and cancels queries |
+| `pavlov_data_grid/html.clj` | Chassis markup for the shell, headers and rows |
+| `pavlov_data_grid/export.clj` | CSV streaming |
+| `pavlov_data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
+| `pavlov_data_grid/client.cljs` | Starts the browser bprogram and its connection |
+| `pavlov_data_grid/client/*.cljc` | One file for each browser bthread, plus translators |
+| `pavlov_data_grid/routes.clj` | Page fragment, WebSocket and export routes |
+| `pavlov_data_grid_demo/` | Server, config, demo data, page |
+| `resources/pavlov_data_grid_public/css/data-grid.css` | Structure and themes |
 
 Bthreads are `.cljc` so that browser and server bthreads can be put together in
 one program on the JVM and model checked. HTML is made in a subscriber or by a
@@ -548,7 +548,7 @@ done from a keyboard.
 
 1. `export-clicked` makes the server store the current view under a random token,
    which works once and expires after a minute.
-2. The browser downloads `/data-grid/:id/export/:token` as an ordinary GET.
+2. The browser downloads `/export/:token` as an ordinary GET.
 3. The server streams rows as it reads them, up to `:max-rows`.
 
 It has all matching rows, not just the page, with the visible columns in their
@@ -561,11 +561,9 @@ test must check memory use there.
 
 | Where | Change |
 | --- | --- |
-| `examples/web/deps.edn` | Add next.jdbc, HoneySQL and `duckdb_jdbc`. The DuckDB jar is 81 MB. The published library does not get it |
-| `client/runtime.cljs` | Accept extra subscribers, DOM event names, translators and `:prevent-default?`. The library already supports these. The runtime does not pass them on |
-| `client/main.cljs`, `routes.clj` | Register the demo page |
-| `devenv.nix` | Add the DuckDB command line, and build the Squint bundle in `devenv up` |
-| Root `deps.edn` | Add `pavlov-devtools` to `:test`, for model checks |
+| `devenv.nix` | Add the DuckDB command line, and build the browser code in `devenv up` |
+| `dev/dev.clj` | Start the demo on port 5081 |
+| Root `deps.edn` | Add the app, and `pavlov-devtools` to `:test`, for model checks |
 | CI | Add a PostgreSQL service to the JVM job |
 
 The published library should need no changes.
@@ -582,12 +580,12 @@ hold up every other virtual thread.
 
 ## Demo
 
-`/data-grid` shows 1,000,000 rows of made-up network telemetry, produced by one
+`/` shows 1,000,000 rows of made-up network telemetry, produced by one
 DuckDB `create table` statement. That took about a quarter of a second in our
 test. Each server process gets its own temporary file, because DuckDB lets only one
 process write to a file, and the browser tests run beside the dev server.
 
-`/data-grid-orders` has two linked grids in the Paper theme: selecting an order
+`/orders` has two linked grids in the Paper theme: selecting an order
 shows its lines. One reads a query with a join, and has status badges as custom
 cells. It proves that nothing depends on the telemetry table.
 

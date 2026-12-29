@@ -1,11 +1,13 @@
-(ns pavlov-web-example.data-grid.coupling-test
-  "Checks on the grid's source. See the rules in data_grid/PLAN.md."
+(ns pavlov-data-grid.coupling-test
+  "Checks on the grid's source. See the rules in PLAN.md."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
   (:import (java.io PushbackReader)))
 
-(def ^:private grid-namespace "pavlov-web-example.data-grid.")
+(def ^:private demo-prefix
+  "The namespaces of the demo, which uses the grid, start with this."
+  "pavlov-data-grid-demo")
 
 (defn- read-forms
   [file]
@@ -19,7 +21,7 @@
 (def ^:private source-directory
   ;; Found through a source file, because the tests have a directory of the same
   ;; name on the classpath.
-  (.getParentFile (io/file (io/resource "pavlov_web_example/data_grid/grid.clj"))))
+  (.getParentFile (io/file (io/resource "pavlov_data_grid/grid.clj"))))
 
 (def ^:private sources
   (for [file (file-seq source-directory)
@@ -46,12 +48,11 @@
                    (= "data-grid" (namespace event-type)))]
     [k event-type]))
 
-(deftest the-grid-needs-nothing-from-the-example-app
+(deftest the-grid-needs-nothing-from-its-demo
   (is (contains? (set (map :file sources)) "core.cljc"))
   (doseq [{:keys [file forms]} sources
-          required (required-namespaces forms)
-          :when (str/starts-with? required "pavlov-web-example.")]
-    (is (str/starts-with? required grid-namespace) file)))
+          required (required-namespaces forms)]
+    (is (not (str/starts-with? required demo-prefix)) file)))
 
 (deftest bids-name-their-grid
   (testing "the check finds a bid that does not"

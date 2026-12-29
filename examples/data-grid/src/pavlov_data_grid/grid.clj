@@ -1,9 +1,9 @@
-(ns pavlov-web-example.data-grid.grid
+(ns pavlov-data-grid.grid
   "Make grids from configs, and pages from grids. See PLAN.md."
-  (:require [pavlov-web-example.data-grid.connection :as connection]
-            [pavlov-web-example.data-grid.core :as core]
-            [pavlov-web-example.data-grid.db :as db]
-            [pavlov-web-example.data-grid.html :as html]))
+  (:require [pavlov-data-grid.connection :as connection]
+            [pavlov-data-grid.core :as core]
+            [pavlov-data-grid.db :as db]
+            [pavlov-data-grid.html :as html]))
 
 (defn make-grid
   "Return a grid, for use in `make-page`.

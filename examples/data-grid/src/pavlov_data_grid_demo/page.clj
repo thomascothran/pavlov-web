@@ -1,7 +1,7 @@
-(ns pavlov-web-example.data-grid-demo.page
+(ns pavlov-data-grid-demo.page
   (:require [dev.onionpancakes.chassis.core :as chassis]
-            [pavlov-web-example.data-grid-demo.data :as data]
-            [pavlov-web-example.data-grid.grid :as grid]))
+            [pavlov-data-grid-demo.data :as data]
+            [pavlov-data-grid.grid :as grid]))
 
 (def ^:private columns
   [{:id :node :label "Node"}
@@ -41,14 +41,14 @@
     [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
     [:title "Pavlov data grid"]
     [:link {:rel "stylesheet" :href "/css/data-grid.css"}]
-    [:link {:rel "stylesheet" :href "/css/data-grid-demo.css"}]]
-   [:body {:data-pavlov-page "data-grid"}
+    [:link {:rel "stylesheet" :href "/css/demo.css"}]]
+   [:body
     [:h1 "Network telemetry"]
     [:h2 "All nodes"]
     (grid/shell @page :telemetry)
     [:h2 "Critical nodes"]
     (grid/shell @page :critical-nodes)
-    [:script {:src "/js-squint/main.js" :type "module"}]]])
+    [:script {:src "/js/main.js" :type "module"}]]])
 
 (defn render-page
   []

@@ -1,12 +1,10 @@
 (ns pavlov-web-example.client.main
   (:require [pavlov-web-example.browser-only.client :as browser-only]
-            [pavlov-web-example.data-grid-demo.client :as data-grid-demo]
             [pavlov-web-example.game-of-life.client :as game-of-life]
             [pavlov-web-example.sign-up.client :as sign-up]))
 
 (def pages
   [browser-only/page
-   data-grid-demo/page
    game-of-life/page
    sign-up/page])
 

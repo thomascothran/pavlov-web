@@ -8,7 +8,8 @@ behavioral programming library.
 | Path | Contents |
 | --- | --- |
 | `modules/pavlov-web` | The published library. See its [README](modules/pavlov-web/README.md). |
-| `examples/web` | Example app: browser-only page, Game of Life, a sign-up form, and the start of a [data grid](examples/web/src/pavlov_web_example/data_grid/PLAN.md). |
+| `examples/web` | Example app: browser-only page, Game of Life, and a sign-up form. |
+| `examples/data-grid` | Data grid over a database, in progress. See its [plan](examples/data-grid/PLAN.md). |
 | `dev/dev.clj` | Development entry point. |
 
 Check out [pavlov](https://github.com/thomascothran/pavlov) next to this
@@ -19,16 +20,17 @@ repository. Development and Squint builds read Pavlov core from
 
 ```bash
 npm ci
-(cd examples/web && npm ci)
+(cd examples/data-grid && npm ci)
 devenv up
 ```
 
-`devenv up` runs `clj -A:dev:test -X dev/go!`, and keeps the Squint bundle up to
-date as files change. It starts:
+`devenv up` runs `clj -A:dev:test -X dev/go!`, and keeps the data grid's
+browser code up to date as files change. It starts:
 
 | Service | Address |
 | --- | --- |
-| Example app | <http://localhost:5080/browser-only>, `/game-of-life`, `/sign-up` and `/data-grid` |
+| Example app | <http://localhost:5080/browser-only>, `/game-of-life` and `/sign-up` |
+| Data grid | <http://localhost:5081> |
 | nREPL (with shadow-cljs and piggieback) | 9908 |
 | shadow-cljs UI | <http://localhost:9640> |
 
@@ -49,10 +51,10 @@ clojure -M:dev:test -m shadow.cljs.devtools.cli compile test \
 (cd modules/pavlov-web && npm ci && npm run test:squint)
 (cd examples/web && npm ci && npm run test:squint)
 (cd examples/web && npm run test:browser)   # Chrome, both compilers
+(cd examples/data-grid && npm ci && npm run test:browser)
 ```
 
-The browser tests build both bundles, start the example server on port 5181, and
-restart it during the run. Set `CHROME_BIN` if Chrome is not in a usual place.
+The browser tests build the bundles and start servers on ports 5181 and 5182. Set `CHROME_BIN` if Chrome is not in a usual place.
 
 ## Release
 

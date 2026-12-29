@@ -1,0 +1,17 @@
+{
+  "name": "pavlov-data-grid-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "watch": "node --watch-path=src --watch-path=../../modules/pavlov-web/src --watch-preserve-output node_modules/vite/bin/vite.js build",
+    "test:browser": "npm run build && node --test browser-test.mjs"
+  },
+  "dependencies": {
+    "squint-cljs": "0.16.220"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0",
+    "vite": "^8.4.5"
+  }
+}
