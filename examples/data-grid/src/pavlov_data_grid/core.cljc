@@ -143,6 +143,10 @@
                                                    "hidden" (not= "failed" state))
                                 (view/set-attribute grid-id "data-grid__frame"
                                                     "data-state" state)
+                                ;; The old rows stay behind the message, but nothing
+                                ;; answers their controls any more.
+                                (view/set-property grid-id "data-grid__body"
+                                                   "inert" (= "failed" state))
                                 (view/set-attribute grid-id "data-grid__table"
                                                     "aria-busy" (= "loading" state))])}}
              :next-step :first})))])))

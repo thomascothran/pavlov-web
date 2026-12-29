@@ -1,33 +1,17 @@
 (ns pavlov-data-grid.client
   "The browser's side of a page of grids. Compiled with Squint, which has no
   keywords: they are strings here, and in the events sent to the server."
-  (:require [pavlov-data-grid.client.active-cell :as active-cell]
-            [pavlov-data-grid.client.active-cell-events :as active-cell-events]
+  (:require [pavlov-data-grid.client.active-cell-events :as active-cell-events]
             [pavlov-data-grid.client.address :as address]
+            [pavlov-data-grid.client.bthreads :as bthreads]
             [pavlov-data-grid.client.connection-events :as connection-events]
-            [pavlov-data-grid.client.connection-status :as connection-status]
             [pavlov-data-grid.client.copy-events :as copy-events]
-            [pavlov-data-grid.client.copy-rows :as copy-rows]
-            [pavlov-data-grid.client.drag-column :as drag-column]
             [pavlov-data-grid.client.drag-events :as drag-events]
-            [pavlov-data-grid.client.forward-events :as forward-events]
-            [pavlov-data-grid.client.resize-column :as resize-column]
             [pavlov-data-grid.client.resize-events :as resize-events]
-            [pavlov-data-grid.client.resume :as resume]
             [pavlov-data-grid.client.translate-click :refer [translate-click]]
             [tech.thomascothran.pavlov.bprogram :as bp]
-            [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.client.websocket-connection :as websocket-connection]
             [tech.thomascothran.pavlov.web.dom :as dom]))
-
-(defn- make-server-events-bthread
-  "Request each event that the server sends, which are mostly DOM ops."
-  []
-  (b/step
-   (fn [_state event]
-     [nil (cond-> {:wait-on #{:pavlov.web.server/event-received}}
-            (= :pavlov.web.server/event-received (:type event))
-            (assoc :request #{(:event event)}))])))
 
 (defn- grid-ids-on-page []
   (mapv #(.getAttribute % "data-grid-id")
@@ -68,20 +52,11 @@
         outage (connection-events/make-outage submit!)]
     (reset! !program
             (bp/make-program!
-             (cond->
-              {:active-cell (active-cell/make-active-cell-bthread)
-               :connection-status (connection-status/make-connection-status-bthread)
-               :copy-rows (copy-rows/make-copy-rows-bthread)
-               :copy-status (copy-rows/make-copy-status-bthread)
-               :dom-op (dom/make-dom-op-bthread #(.querySelectorAll js/document %))
-               :dom-event-redirect (dom/make-dom-event-redirect-bthread)
-               :drag-column (drag-column/make-drag-column-bthread)
-               :forward-events (forward-events/make-forward-events-bthread)
-               :resize-column (resize-column/make-resize-column-bthread)
-               :resume (resume/make-resume-bthread grid-ids views)
-               :server-events (make-server-events-bthread)
-               :server-bridge bridge-bthread}
-               address? (assoc :address (address/make-address-bthread grid-ids views)))
+             (assoc (bthreads/make-bthreads
+                     {:grid-ids grid-ids :views views :address? address?})
+                    :dom-op (dom/make-dom-op-bthread #(.querySelectorAll js/document %))
+                    :dom-event-redirect (dom/make-dom-event-redirect-bthread)
+                    :server-bridge bridge-bthread)
              {:subscribers {:active-cell (:move! cells)
                             :address replace-address!
                             :clipboard (:follow! clipboard)

@@ -240,18 +240,26 @@
               :when scope]
           [grid-id (scope request)])))
 
+(defn- make-page-bthreads
+  "The bthreads of one browser's program."
+  [{:keys [grids bthreads]} request]
+  (into (if bthreads (bthreads request) {})
+        (mapcat (fn [[grid-id grid]]
+                  (make-bthreads grid-id grid)))
+        grids))
+
+(defn- make-event-parser
+  "What decides which messages of a browser become events."
+  [{:keys [grids client-events]}]
+  (client-events/make-parser (update-vals grids grid-client-events) client-events))
+
 (defn websocket-handler
   "The Ring handler for the page's WebSocket. It does not check who is asking:
   wrap it in middleware for the origin and for authentication."
-  [{:keys [grids bthreads client-events export-path exports]}]
+  [{:keys [grids export-path exports] :as page}]
   (connection/make-handler
-   {:make-bthreads (fn [request]
-                     (into (if bthreads (bthreads request) {})
-                           (mapcat (fn [[grid-id grid]]
-                                     (make-bthreads grid-id grid)))
-                           grids))
-    :parse-event (client-events/make-parser (update-vals grids grid-client-events)
-                                            client-events)
+   {:make-bthreads (partial make-page-bthreads page)
+    :parse-event (make-event-parser page)
     :make-subscribers (fn [request]
                         (let [scopes (scopes grids request)]
                           {:data-grid/db

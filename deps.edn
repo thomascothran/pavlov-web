@@ -18,7 +18,9 @@
                       tech.thomascothran/pavlov-devtools
                       {:local/root "../pavlov/modules/pavlov-devtools"}
                       ;; The data grid is also tested with PostgreSQL.
-                      org.postgresql/postgresql {:mvn/version "42.7.15"}}
+                      org.postgresql/postgresql {:mvn/version "42.7.15"}
+                      ;; A page without a browser, for the data grid's model checks.
+                      org.jsoup/jsoup {:mvn/version "1.24.1"}}
          :exec-fn kaocha.runner/exec-fn}
   :dev {:extra-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
                      nrepl/nrepl {:mvn/version "1.8.0"}
