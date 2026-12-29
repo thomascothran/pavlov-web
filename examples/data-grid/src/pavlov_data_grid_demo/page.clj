@@ -15,15 +15,13 @@
   {:label "Telemetry"
    :source {:table :telemetry}
    :row-key [:id]
-   :columns columns
-   :page-size 50})
+   :columns columns})
 
 (def critical-nodes
   {:label "Critical nodes"
    :source {:sql ["select * from telemetry where status = ?" "critical"]}
    :row-key [:id]
-   :columns columns
-   :page-size 50})
+   :columns columns})
 
 (def page
   "The demo's page. The first use creates the data."

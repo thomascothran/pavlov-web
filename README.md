@@ -54,6 +54,13 @@ clojure -M:dev:test -m shadow.cljs.devtools.cli compile test \
 (cd examples/data-grid && npm ci && npm run test:browser)
 ```
 
+The data grid is tested with DuckDB. To test it with PostgreSQL too, as CI does,
+give a database where the tests can create schemas:
+
+```bash
+PG_TEST_URL='jdbc:postgresql://localhost:5432/postgres?user=postgres' clojure -X:test
+```
+
 The browser tests build the bundles and start servers on ports 5181 and 5182. Set `CHROME_BIN` if Chrome is not in a usual place.
 
 ## Release

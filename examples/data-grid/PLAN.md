@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phase 0 is done. See [Phases](#phases).
+Status: phases 0 and 1 are done. See [Phases](#phases).
 
 ## Goal
 
@@ -88,8 +88,9 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
   argument, so a config can live in a file.
 - **Everything is off unless allowed.** A column with no `:filter` cannot be
   filtered. Aggregates and grouping work the same way.
-- **Column types come from the database.** On start, `make-grid` prepares
-  `select * from <source> where 1 = 0` and reads its metadata. A column that does
+- **Column types come from the database.** On start, `make-grid` runs
+  `select * from <source> where 1 = 0` and reads its metadata. Preparing it is not
+  enough, because DuckDB cannot describe a query before its parameters have types. A column that does
   not exist, or an operator that does not suit its type, fails at startup with a
   message naming the column. A Malli schema checks the config itself.
 - **`:scope`** adds a condition to every query of a connection, including counts,
@@ -168,8 +169,8 @@ client events it accepts, its part of the SQL, and its region of the page.
 | `conditions` | Conditions set by the host's bthreads | Nothing |
 | `grouping` | Group columns and the focused group | Nothing |
 | `open-groups` | Open groups, and the page of each | New rows, to forget old groups |
-| `paging` | Page and page size | Changes to `:rows` or `:order`, to return to page 1 |
-| `counting` | Total for the main pager | Changes to `:rows` |
+| `paging` | Page and page size | Changes to `:rows` or `:order`, to return to page 1. The total, to know the last page |
+| `counting` | Total for the main pager | Changes to `:rows`. The query for the rows, to count with the same parts |
 | `columns` | Order, visibility, widths | Nothing |
 | `selection` | Selected keys | New rows, to mark those selected |
 | `export` | Download links | The latest query |
@@ -179,16 +180,19 @@ Three core bthreads belong to no feature:
 
 - `query` gathers the parts into one request
 - `rows` accepts results and shows them
-- `notices` shows failures
+- `notices` says that the grid is loading, is empty or has failed, and offers to try
+  again
 
 On the server a feature is a plain map, and a grid is a vector of them:
 
 ```clojure
-(def sorting
+(def feature
   {:id            :sorting
-   :client-events client-events   ; config -> Malli entries
-   :bthreads      make-bthreads   ; config -> {name bthread}
-   :sql           {:sort add-sort}}) ; part -> (fn [query value config])
+   :config        {:grid [...] :column [...]} ; Malli entries for its config keys
+   :client-events client-events      ; config -> {event-type Malli entries}
+   :bthreads      make-bthreads      ; grid ID, config -> {name bthread}
+   :sql           {:sort add-sort}   ; part -> (fn [query value config])
+   :controls      controls})         ; grid ID, config -> Hiccup for the footer
 
 (make-grid config {:datasource ds
                    :features   (conj grid/default-features my-feature)})
@@ -237,8 +241,9 @@ feature's name. So a new search feature resets the page and the count without
 edits to either, and hiding a column does neither.
 
 `query` keeps the latest value of each part without knowing what any means. The
-SQL compiler applies the `:sql` function for each part, in a fixed order of
-stages: source, scope, where, group, order, page.
+SQL compiler applies the `:sql` function for each part to a HoneySQL map, in the
+order of the grid's features. It adds the scope last, so that no feature can leave
+it out.
 
 One click can change several parts, and each change alone would call for a query.
 In this trace from a trial, two grids are linked, the lines grid is on page 3, and
@@ -295,14 +300,14 @@ this too.
 | `pavlov_data_grid/core.cljc` | The `query`, `rows` and `notices` bthreads |
 | `pavlov_data_grid/features/*.cljc` | One file for each feature in the table |
 | `pavlov_data_grid/grid.clj` | Merges features and config into a grid |
-| `pavlov_data_grid/sql.clj` | Runs the features' SQL functions, with the dialect map |
+| `pavlov_data_grid/sql.clj` | Runs the features' SQL functions, with the dialect map from phase 2 on |
 | `pavlov_data_grid/db.clj` | Runs, times out and cancels queries |
 | `pavlov_data_grid/html.clj` | Chassis markup for the shell, headers and rows |
 | `pavlov_data_grid/export.clj` | CSV streaming |
 | `pavlov_data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
 | `pavlov_data_grid/client.cljs` | Starts the browser bprogram and its connection |
 | `pavlov_data_grid/client/*.cljc` | One file for each browser bthread, plus translators |
-| `pavlov_data_grid/client_events.clj` | Parses what browsers send, with a schema built from the config |
+| `pavlov_data_grid/client_events.clj` | Parses what browsers send, with the schemas of the features |
 | `pavlov_data_grid/routes.clj` | WebSocket and export routes |
 | `pavlov_data_grid_demo/` | Server, config, demo data, page |
 | `resources/pavlov_data_grid_public/css/data-grid.css` | Structure and themes |
@@ -325,15 +330,27 @@ function passed in, so features do not depend on Chassis.
 
 They follow the same coupling rules. Everything else is forwarded to the server.
 
+`forward-events` has no list of events, which each new feature would have to
+extend. The markup holds the event instead, as the server wrote it:
+
+```html
+<button pavlov-on-click=":data-grid.client/message"
+        pavlov-send="{:type :data-grid/page-requested :grid/id :orders :value 2}">
+```
+
+The browser sends that text as it is, with what is in the element if it is an
+input. The server reads it and checks it against the feature's schema, like
+anything else from a browser.
+
 ### Events
 
-- Client to server: `sort-clicked`, `filter-changed`, `filters-cleared`,
+- Client to server: `retry-requested`, `sort-clicked`, `filter-changed`, `filters-cleared`,
   `group-toggled`, `group-opened`, `group-closed`, `group-page-requested`,
   `group-focused`, `focus-left`, `page-requested`, `page-size-changed`,
   `column-moved`, `column-resized`, `column-visibility-toggled`, `row-toggled`,
   `page-selection-toggled`, `export-clicked`, `resume-requested`.
 - Inside the server: `part-changed`, `condition-set`, `query-requested`, `rows-loaded`,
-  `query-failed`, `view-restored`, `header-shown`, `page-shown`,
+  `count-loaded`, `query-failed`, `page-failed`, `total-changed`, `view-restored`, `header-shown`, `page-shown`,
   `selection-changed`.
 - Server to client, besides DOM ops: `page-shown`, `view-confirmed`.
 
@@ -413,7 +430,15 @@ on reconnect.
 Each query has a `:request/id`. `rows` spawns a scenario for each query, which
 waits with `{:wait-where {:data-grid/rows-loaded {:request/id id}}}` and is
 retired by the next query. An older result matches nothing and is dropped. The older statement is also cancelled, so quick
-typing in a filter does not pile up work on the database.
+typing in a filter does not pile up work on the database. When the browser
+disconnects, its queries are cancelled.
+
+**A cancel can come too early.** PostgreSQL ignores one that arrives before it has
+begun on the query. Its driver then takes the query for cancelled, and never tries
+again, not even when the timeout is up. In a trial, most cancels within 5 ms of the
+start were lost, and the queries ran on past their timeout. None of 8 were lost
+after 50 ms. So a statement gets 250 ms before it is cancelled. That is a margin and
+not a guarantee, so the README will advise a `statement_timeout` in the database.
 
 ### Clicks on a page that has gone
 
@@ -424,7 +449,8 @@ any type or width never go through the browser.
 
 ### Safety
 
-- Squint has no keywords, so the browser sends event types and IDs as strings. The
+- Squint has no keywords, so an event that the browser makes itself has strings for
+  its type and IDs. The
   parser turns them back into keywords only where the schema has one, and drops
   any key or event that it does not name.
 - Identifiers come from the config, looked up by column ID. An unknown ID is
@@ -472,7 +498,7 @@ table and a view take the same path.
 
 next.jdbc connects to many databases, but SQL differs between them: quoting,
 `nulls last`, `limit`, and the text type used in casts. These go in one small
-dialect map, and a project can pass its own. **We will claim support only for
+dialect map, and a project can pass its own. Nothing needs it before sorting, in phase 2. **We will claim support only for
 DuckDB and PostgreSQL**, which the tests run. MySQL and SQLite should need a
 dialect entry. SQL Server and Oracle also need different paging.
 
@@ -626,7 +652,7 @@ Each ends with something that runs, with all suites passing.
 
 - [x] **0. Setup.** DuckDB loads in devenv and CI. Demo data. A page with two
       grids, each listing 50 rows, over one WebSocket.
-- [ ] **1. Config and paging.** Config checks, column types, SQL compiler, count,
+- [x] **1. Config and paging.** Config checks, column types, SQL compiler, count,
       page controls, cancelling, timeouts, errors. PostgreSQL in CI. The feature
       map, with `paging` as the first feature. The first events from the browser,
       so also `forward-events` and their parser. The coupling test exists, and
@@ -642,7 +668,9 @@ Each ends with something that runs, with all suites passing.
 - [ ] **7. Reuse.** Second demo, model checks in full, and a README on using the
       grid in another project.
 
-The model for late results is written in phase 1, with the behavior it checks.
+The model for late results, for several parts changing at once, and for a grid that
+never stops loading was written in phase 1. It was seen to fail when each of those
+rules was broken on purpose.
 
 ## Later
 

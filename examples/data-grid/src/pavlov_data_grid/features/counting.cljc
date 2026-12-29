@@ -1,0 +1,81 @@
+(ns pavlov-data-grid.features.counting
+  "How many rows there are, on all pages.
+
+  It is a query of its own, so that the rows do not wait for it. A source that is
+  too large to count can have `:count :none`."
+  (:require [pavlov-data-grid.view :as view]
+            [tech.thomascothran.pavlov.bthread :as b]))
+
+(def ^:private config-entries
+  {:grid [[:count {:optional true :default :exact} [:enum :exact :none]]]})
+
+(defn- show-text
+  [grid-id text]
+  (view/send-ops [(view/set-property grid-id "data-grid__total" "textContent" text)]))
+
+(defn- total-text
+  [total]
+  (cond
+    (nil? total) "Total unknown"
+    (= 1 total) "1 row"
+    :else (str (view/grouped-digits total) " rows")))
+
+(defn- make-count-bthread
+  "Count the rows that `parts` give, and announce the total. It is nil if the
+  query fails. The next count ends this one."
+  [grid-id request-id parts]
+  (let [query {:grid/id grid-id :purpose :count}
+        this-query (assoc query :request/id request-id)]
+    (b/scenario
+     [{:request #{(assoc this-query :type :data-grid/query-requested :parts parts)}}
+      {:request #{(show-text grid-id "Counting")}}
+      {:wait-where {:data-grid/count-loaded this-query
+                    :data-grid/query-failed this-query}}
+      (fn [{{:keys [total]} :event}]
+        {:bid {:request #{{:type :data-grid/total-changed
+                           :grid/id grid-id
+                           :total total}}}
+         :state total})
+      (fn [{total :state}]
+        {:bid {:request #{(show-text grid-id (total-text total))}}})]
+     {:until-where {:data-grid/query-requested
+                    (assoc query :request/id (inc request-id))}})))
+
+(defn- make-counting-bthread
+  "Count the rows for the first query, and for the next query after each change
+  in which rows match. The query has the parts to count with, so this needs to
+  know nothing of other features."
+  [grid-id]
+  (b/step
+   (fn [state event]
+     (let [{:keys [stale? request-id] :as state}
+           (cond-> (or state {:stale? true :request-id 1})
+             (or (view/affects? event #{:rows})
+                 (= :data-grid/retry-requested (:type event)))
+             (assoc :stale? true))
+           waiting {:wait-where
+                    {:data-grid/part-changed {:grid/id grid-id}
+                     :data-grid/retry-requested {:grid/id grid-id}
+                     :data-grid/query-requested {:grid/id grid-id
+                                                 :purpose :rows}}}]
+       (if (and stale? (= :data-grid/query-requested (:type event)))
+         [{:stale? false :request-id (inc request-id)}
+          (assoc waiting :bthreads
+                 {[grid-id :count request-id]
+                  (make-count-bthread grid-id request-id (:parts event))})]
+         [state waiting])))))
+
+(defn- make-bthreads
+  [grid-id config]
+  (when (= :exact (:count config))
+    {:counting (make-counting-bthread grid-id)}))
+
+(defn- controls
+  [_grid-id _config]
+  [:span {:class "data-grid__total"}])
+
+(def feature
+  {:id :counting
+   :config config-entries
+   :bthreads make-bthreads
+   :controls controls})

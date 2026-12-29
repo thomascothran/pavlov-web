@@ -13,7 +13,12 @@
  :aliases
  {:test {:extra-paths ["modules/pavlov-web/test" "examples/web/test"
                        "examples/data-grid/test"]
-         :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}}
+         :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}
+                      ;; The model checker.
+                      tech.thomascothran/pavlov-devtools
+                      {:local/root "../pavlov/modules/pavlov-devtools"}
+                      ;; The data grid is also tested with PostgreSQL.
+                      org.postgresql/postgresql {:mvn/version "42.7.15"}}
          :exec-fn kaocha.runner/exec-fn}
   :dev {:extra-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
                      nrepl/nrepl {:mvn/version "1.8.0"}

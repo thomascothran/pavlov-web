@@ -1,40 +1,124 @@
 (ns pavlov-data-grid.core
-  "The bthreads that every grid has. Each one waits only for its own grid's
-  events, because a page's grids share one bprogram."
-  (:require [tech.thomascothran.pavlov.bthread :as b]))
+  "The bthreads that every grid has, whatever its features. Each one waits only
+  for its own grid's events, because a page's grids share one bprogram."
+  (:require [pavlov-data-grid.view :as view]
+            [tech.thomascothran.pavlov.bthread :as b]))
+
+(def client-events
+  "The events a browser may send to the core."
+  (constantly {:data-grid/retry-requested []}))
 
 (defn- make-query-bthread
-  "Ask for the grid's rows once the browser is connected."
+  "Gather the parts that features announce, and ask for the rows when the browser
+  connects and when a part changes. It does not know what any part means.
+
+  Its priority is below that of the features. One click can change several parts,
+  and this must wait for all of them. See PLAN.md."
   [grid-id]
-  (b/scenario
-   [{:wait-on #{:pavlov.web.server/connected}}
-    {:request #{{:type :data-grid/query-requested
-                 :grid/id grid-id
-                 :request/id 1}}}]))
+  (b/step
+   (fn [state event]
+     (let [state (or state {:parts {} :request-id 1 :needed? false})
+           state (case (:type event)
+                   (:pavlov.web.server/connected :data-grid/retry-requested)
+                   (assoc state :needed? true)
+
+                   :data-grid/part-changed
+                   (cond-> (assoc-in state [:parts (:part event)] (:value event))
+                     (seq (:affects event)) (assoc :needed? true))
+
+                   :data-grid/query-requested
+                   (-> state
+                       (assoc :needed? false)
+                       (update :request-id inc))
+
+                   state)]
+       [state
+        (cond-> {:wait-on #{:pavlov.web.server/connected}
+                 :wait-where {:data-grid/part-changed {:grid/id grid-id}
+                              :data-grid/retry-requested {:grid/id grid-id}}
+                 :priority -10}
+          (:needed? state)
+          (assoc :request #{{:type :data-grid/query-requested
+                             :grid/id grid-id
+                             :purpose :rows
+                             :request/id (:request-id state)
+                             :parts (:parts state)}}))]))))
+
+(defn- make-page-bthread
+  "Show the answer to one query. The next query ends it, so an answer that comes
+  late finds nobody waiting."
+  [grid-id request-id rows->html]
+  (let [query {:grid/id grid-id :purpose :rows}
+        this-query (assoc query :request/id request-id)]
+    (b/scenario
+     [{:wait-where {:data-grid/rows-loaded this-query
+                    :data-grid/query-failed this-query}}
+      (fn [{{:keys [type rows more? reason]} :event}]
+        (if (= :data-grid/query-failed type)
+          {:bid {:request #{{:type :data-grid/page-failed
+                             :grid/id grid-id
+                             :reason reason}}}}
+          {:bid {:request #{(view/send-ops
+                             [(view/set-property grid-id "data-grid__body"
+                                                 "innerHTML" (rows->html rows))
+                              (view/set-property grid-id "data-grid__table"
+                                                 "scrollTop" 0)])}}
+           :state {:type :data-grid/page-shown
+                   :grid/id grid-id
+                   :row-count (count rows)
+                   :more? more?}}))
+      (fn [{page-shown :state}]
+        {:bid (when page-shown
+                {:request #{page-shown}})})]
+     {:until-where {:data-grid/query-requested
+                    (assoc query :request/id (inc request-id))}})))
 
 (defn- make-rows-bthread
-  "Show the result of each query, or that it failed."
-  [grid-id {:keys [rows-ops failure-ops]}]
+  "Start a bthread for each query for rows."
+  [grid-id rows->html]
+  (let [waiting {:wait-where {:data-grid/query-requested {:grid/id grid-id
+                                                          :purpose :rows}}}]
+    (b/scenario
+     [waiting
+      (fn [{{request-id :request/id} :event}]
+        {:bid (assoc waiting
+                     :bthreads {[grid-id :page request-id]
+                                (make-page-bthread grid-id request-id rows->html)})
+         :next-step :current})])))
+
+(def ^:private failure-text
+  {:timeout "The database took too long"
+   :error "Could not load the rows"})
+
+(defn- status
+  "What to tell the user after `event`."
+  [{:keys [type row-count reason]}]
+  (case type
+    :data-grid/query-requested {:text "Loading" :busy? true}
+    :data-grid/page-shown {:text (if (zero? row-count) "No rows" "")}
+    :data-grid/page-failed {:text (failure-text reason) :retry? true}))
+
+(defn- make-notices-bthread
+  "Say whether the grid is loading, is empty, or has failed."
+  [grid-id]
   (b/scenario
-   [{:wait-where {:data-grid/query-requested {:grid/id grid-id}}}
+   [{:wait-where {:data-grid/query-requested {:grid/id grid-id :purpose :rows}
+                  :data-grid/page-shown {:grid/id grid-id}
+                  :data-grid/page-failed {:grid/id grid-id}}}
     (fn [{:keys [event]}]
-      (let [this-query (select-keys event [:grid/id :request/id])]
-        {:bid {:wait-where {:data-grid/rows-loaded this-query
-                            :data-grid/query-failed this-query}}}))
-    (fn [{:keys [event]}]
-      {:bid {:request #{{:type :pavlov.web.server/send-event
-                         :event {:type :pavlov.web.dom/ops
-                                 :ops (if (= :data-grid/rows-loaded (:type event))
-                                        (rows-ops grid-id (:rows event))
-                                        (failure-ops grid-id))}}}}
-       :next-step :first})]))
+      (let [{:keys [text busy? retry?]} (status event)]
+        {:bid {:request #{(view/send-ops
+                           [(view/set-property grid-id "data-grid__status"
+                                               "textContent" text)
+                            (view/set-property grid-id "data-grid__retry"
+                                               "hidden" (not retry?))
+                            (view/set-attribute grid-id "data-grid__table"
+                                                "aria-busy" (boolean busy?))])}}
+         :next-step :first}))]))
 
 (defn make-bthreads
-  "Return `{name bthread}` for one grid.
-
-  `render` has the functions that draw it. Both return DOM ops:
-  - `:rows-ops` takes the grid ID and the rows
-  - `:failure-ops` takes the grid ID"
-  [grid-id render]
-  {[grid-id :query] (make-query-bthread grid-id)
-   [grid-id :rows] (make-rows-bthread grid-id render)})
+  "Return `{name bthread}` for one grid. `rows->html` draws the rows."
+  [grid-id rows->html]
+  {:query (make-query-bthread grid-id)
+   :rows (make-rows-bthread grid-id rows->html)
+   :notices (make-notices-bthread grid-id)})

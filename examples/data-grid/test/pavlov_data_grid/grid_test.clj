@@ -1,145 +1,274 @@
 (ns pavlov-data-grid.grid-test
-  (:require [clojure.edn :as edn]
-            [clojure.string :as str]
+  "Grids from the config to the DOM ops, over a real database."
+  (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [next.jdbc :as jdbc]
-            [pavlov-data-grid.grid :as grid]
-            [ring.websocket]))
+            [pavlov-data-grid.browser :as browser]
+            [pavlov-data-grid.databases :as databases]
+            [pavlov-data-grid.features.counting :as counting]
+            [pavlov-data-grid.features.paging :as paging]
+            [pavlov-data-grid.grid :as grid]))
 
 (def ^:private config
   {:label "Things"
    :source {:table :things}
    :row-key [:id]
    :columns [{:id :id :label "ID"}
-             {:id :thing :column :thing_name :label "Name"}]
-   :page-size 50})
+             {:id :thing :column :thing_name :label "Name"}]})
 
-(defn- wait-for
-  "Return the first true value of `f`, or nil after five seconds."
+(defn- make-grid
+  ([datasource changes] (make-grid datasource changes {}))
+  ([datasource changes options]
+   (grid/make-grid (merge config changes)
+                   (assoc options :datasource datasource))))
+
+(defn- capture-log
+  "Call `f`, and return what is written to the log."
   [f]
-  (loop [attempts 500]
-    (or (f)
-        (when (pos? attempts)
-          (Thread/sleep 10)
-          (recur (dec attempts))))))
-
-(defn- with-datasource
-  "Call `f` with a database of 120 things."
-  [f]
-  (with-open [connection (jdbc/get-connection {:jdbcUrl "jdbc:duckdb:"})]
-    (jdbc/execute! connection
-                   ["create table things as
-                     select i::integer as id, 'thing ' || i as thing_name
-                     from range(1, 121) as t(i)"])
-    (f connection)))
-
-(defn- values-set
-  "What the DOM ops in `!payloads` set on `class` in the grid."
-  [!payloads grid-id class]
-  (let [selector (str "[data-grid-id=\"" (name grid-id) "\"] ." class)]
-    (->> @!payloads
-         (map edn/read-string)
-         (mapcat :ops)
-         (filter #(= [selector :set] ((juxt :selector :kind) %)))
-         (mapv :value))))
-
-(defn- ids-in
-  "The first cell of each row in the HTML."
-  [html]
-  (mapv (comp parse-long second)
-        (re-seq #"role=\"row\"><div[^>]*>(\d+)<" html)))
-
-(defn- with-connected-page
-  "Open one WebSocket on a page of `grids`, and call `f` with its listener and
-  an atom of the payloads sent to it."
-  [grids f]
-  (let [!payloads (atom [])]
-    (with-redefs [ring.websocket/send (fn [_websocket payload]
-                                        (swap! !payloads conj payload))]
-      (let [handler (grid/websocket-handler (grid/make-page {:grids grids}))
-            listener (:ring.websocket/listener (handler {}))]
-        ((:on-open listener) ::websocket)
-        (try
-          (f listener !payloads)
-          (finally
-            ((:on-close listener) ::websocket 1000 "")))))))
+  (let [log (java.io.StringWriter.)]
+    ;; Queries run on another thread, which sees only the root binding.
+    (with-redefs [*err* log]
+      (f))
+    (str log)))
 
 (deftest two-grids-load-over-one-websocket
-  (with-datasource
+  (databases/with-each
     (fn [datasource]
-      (let [make #(grid/make-grid (merge config %) {:datasource datasource})]
-        (with-connected-page
-          {:all (make {})
-           :later (make {:source {:sql ["select * from things
-                                         where id > ? and thing_name <> ? -- not all"
-                                        100 "thing 105"]}})}
-          (fn [_listener !payloads]
-            (let [body #(first (values-set !payloads % "data-grid__body"))]
-              (is (wait-for #(and (body :all) (body :later))))
-              (testing "a table shows its first page, in the order of its key"
-                (is (= (range 1 51) (ids-in (body :all))))
-                (is (str/includes? (body :all) "thing 50<")))
-              (testing "a query keeps its own parameters"
-                (is (= (remove #{105} (range 101 121)) (ids-in (body :later)))))
-              (is (= [[""] [""]]
-                     (mapv #(values-set !payloads % "data-grid__status")
-                           [:all :later]))))))))))
+      (browser/with-page
+        {:all (make-grid datasource {})
+         :later (make-grid datasource
+                           {:source {:sql ["select * from things
+                                            where id > ? and thing_name <> ? -- not all"
+                                           100 "thing 105"]}})}
+        (fn [browser]
+          (browser/wait-until-loaded browser :all :later)
+          (testing "a table shows its first page, in the order of its key"
+            (is (= (range 1 51) (browser/ids browser :all)))
+            (is (str/includes? (browser/body browser :all) "thing 50<")))
+          (testing "a query keeps its own parameters"
+            (is (= (remove #{105} (range 101 121)) (browser/ids browser :later))))
+          (is (= ["" ""] (map #(browser/status browser %) [:all :later])))
+          (is (= ["120 rows" "19 rows"]
+                 (map #(browser/total browser %) [:all :later]))))))))
+
+(deftest every-row-is-on-exactly-one-page
+  (databases/with-each
+    (fn [datasource]
+      (doseq [page-size [7 50 60 119 120 121]
+              counted [:exact :none]
+              :let [grid (make-grid datasource {:page-size page-size :count counted})
+                    ;; Without a count, no total ever shows.
+                    total (when (= :exact counted) "120 rows")]]
+        (testing (str page-size " rows to a page, count " counted)
+          (browser/with-page {:all grid}
+            (fn [browser]
+              (loop [number 1
+                     ids []]
+                (is (browser/wait-for
+                     #(= [(str number) "" total]
+                         [(browser/page-number browser :all)
+                          (browser/status browser :all)
+                          (browser/total browser :all)])))
+                (let [ids (into ids (browser/ids browser :all))]
+                  (if (browser/click! browser :all "data-grid__next-page")
+                    (recur (inc number) ids)
+                    (is (= (range 1 121) ids))))))))))))
+
+(deftest paging-goes-to-any-page
+  (databases/with-each
+    (fn [datasource]
+      (browser/with-page
+        {:all (make-grid datasource {})
+         :other (make-grid datasource {})}
+        (fn [browser]
+          (browser/wait-until-loaded browser :all :other)
+          (let [shows (fn [number ids]
+                        (is (browser/wait-for
+                             #(and (= ids (browser/ids browser :all))
+                                   (= number (browser/page-number browser :all))))
+                            (pr-str number)))]
+            (browser/click! browser :all "data-grid__last-page")
+            (shows "3" (range 101 121))
+            (is (not (browser/property browser :all "data-grid__next-page"
+                                       "pavlov-on-click")))
+            (browser/click! browser :all "data-grid__previous-page")
+            (shows "2" (range 51 101))
+            (testing "a number past the end gives the last page"
+              (browser/enter! browser :all :data-grid/page-requested "999")
+              (shows "3" (range 101 121)))
+            (testing "a larger page keeps the first row in view"
+              (browser/enter! browser :all :data-grid/page-size-changed "25")
+              (shows "5" (range 101 121))
+              (browser/enter! browser :all :data-grid/page-size-changed "100")
+              (shows "2" (range 101 121)))
+            (browser/click! browser :all "data-grid__first-page")
+            (shows "1" (range 1 101)))
+          (testing "the other grid stays where it was"
+            (is (= (range 1 51) (browser/ids browser :other)))
+            (is (= "1" (browser/page-number browser :other)))))))))
+
+(deftest a-scope-limits-every-query
+  (databases/with-each
+    (fn [datasource]
+      (let [grids {:mine (make-grid datasource {:page-size 5}
+                                    {:scope (fn [{:keys [last-id]}]
+                                              (when last-id [:<= :id last-id]))})}]
+        (browser/with-page grids {:last-id 7}
+          (fn [browser]
+            (browser/wait-until-loaded browser :mine)
+            (is (= "7 rows" (browser/total browser :mine)))
+            (is (= (range 1 6) (browser/ids browser :mine)))
+            (browser/click! browser :mine "data-grid__last-page")
+            (is (browser/wait-for #(= [6 7] (browser/ids browser :mine))))))
+        (browser/with-page grids {}
+          (fn [browser]
+            (browser/wait-until-loaded browser :mine)
+            (is (= "120 rows" (browser/total browser :mine)))))))))
+
+(deftest a-grid-works-without-any-one-feature
+  (databases/with-each
+    (fn [datasource]
+      (doseq [[features expected] {[] nil
+                                   [counting/feature] "120 rows"
+                                   [paging/feature] nil}]
+        (browser/with-page {:all (make-grid datasource {} {:features features})}
+          (fn [browser]
+            (is (browser/wait-for #(and (= "" (browser/status browser :all))
+                                        (= expected (browser/total browser :all)))))
+            (is (= (range 1 51) (browser/ids browser :all)))))))))
 
 (deftest a-failed-query-shows-a-message-without-details
-  (with-datasource
+  (databases/with-each
     (fn [datasource]
-      (let [make #(grid/make-grid (merge config %) {:datasource datasource})
-            log (java.io.StringWriter.)]
-        ;; The query runs on another thread, which sees only the root binding.
-        (with-redefs [*err* log]
-          (with-connected-page
-            {:works (make {})
-             :broken (make {:source {:table :no_such_table}})}
-            (fn [_listener !payloads]
-              (is (wait-for #(and (seq (values-set !payloads :works "data-grid__body"))
-                                  (seq (values-set !payloads :broken "data-grid__status")))))
-              (is (= ["Could not load the rows"]
-                     (values-set !payloads :broken "data-grid__status")))
-              (is (not-any? #(str/includes? % "no_such_table") @!payloads)))))))))
+      (let [grids {:works (make-grid datasource {})
+                   ;; It has the right columns, and fails when it runs.
+                   :broken (make-grid datasource
+                                      {:source {:sql ["select id, cast(thing_name as integer)
+                                                       as thing_name from things"]}})}
+            log (capture-log
+                 (fn []
+                   (browser/with-page grids
+                     (fn [browser]
+                       (browser/wait-until-loaded browser :works :broken)
+                       (is (= "" (browser/status browser :works)))
+                       (is (= "Could not load the rows" (browser/status browser :broken)))
+                       (is (not-any? #(str/includes? % "thing_name")
+                                     @(:!payloads browser)))))))]
+        (is (str/includes? log "query failed grid=:broken"))))))
 
 (deftest an-empty-grid-says-so
-  (with-datasource
+  (databases/with-each
     (fn [datasource]
-      (with-connected-page
-        {:none (grid/make-grid (assoc config :source {:sql ["select * from things where false"]})
-                               {:datasource datasource})}
-        (fn [_listener !payloads]
-          (is (wait-for #(seq (values-set !payloads :none "data-grid__status"))))
-          (is (= ["No rows"] (values-set !payloads :none "data-grid__status"))))))))
+      (browser/with-page
+        {:none (make-grid datasource
+                          {:source {:sql ["select * from things where 1 = 0"]}})}
+        (fn [browser]
+          (browser/wait-until-loaded browser :none)
+          (is (= "No rows" (browser/status browser :none)))
+          (is (= "0 rows" (browser/total browser :none)))
+          (is (= "of 1" (browser/property browser :none "data-grid__page-count"
+                                          "textContent"))))))))
 
 (deftest markup-in-data-is-text
-  (with-datasource
+  (databases/with-each
     (fn [datasource]
-      (with-connected-page
-        {:hostile (grid/make-grid
-                   (assoc config :source {:sql ["select 1 as id, ? as thing_name"
-                                                "<img src=x onerror=alert(1)>"]})
-                   {:datasource datasource})}
-        (fn [_listener !payloads]
-          (let [body #(first (values-set !payloads :hostile "data-grid__body"))]
-            (is (wait-for body))
-            (is (str/includes? (body) "&lt;img"))
-            (is (not (str/includes? (body) "<img")))))))))
+      (browser/with-page
+        {:hostile (make-grid datasource
+                             {:source {:sql ["select 1 as id, cast(? as varchar) as thing_name"
+                                             "<img src=x onerror=alert(1)>"]}})}
+        (fn [browser]
+          (browser/wait-until-loaded browser :hostile)
+          (is (str/includes? (browser/body browser :hostile) "&lt;img"))
+          (is (not (str/includes? (browser/body browser :hostile) "<img"))))))))
 
-(deftest messages-from-the-browser-are-dropped
-  (with-datasource
+(def ^:private slow-source
+  "Far more work than a test has time for, in very little memory."
+  {:sql ["select count(*) as id, 'x' as thing_name
+          from things a, things b, things c, things d, things e
+          where a.id + b.id + c.id + d.id + e.id > 3"]})
+
+(defn- busy-threads
+  "The number of threads with a query that is running."
+  []
+  (count (for [[^Thread thread stack] (Thread/getAllStackTraces)
+               :when (and (= "data-grid-query" (.getName thread))
+                          (some #(re-find #"^org\.(duckdb|postgresql)\."
+                                          (.getClassName ^StackTraceElement %))
+                                stack))]
+           thread)))
+
+(deftest a-slow-query-stops-and-can-be-tried-again
+  (databases/with-each
     (fn [datasource]
-      (with-connected-page
-        {:all (grid/make-grid config {:datasource datasource})}
-        (fn [listener !payloads]
-          (is (wait-for #(= 1 (count @!payloads))))
-          (doseq [message [{:type :data-grid/query-requested
-                            :grid/id :all
-                            :request/id 1}
-                           {:type :pavlov.web.server/send-event
-                            :event {:type :pavlov.web.dom/op}}
-                           {:type :x :terminal true}
-                           nil]]
-            ((:on-message listener) ::websocket (pr-str message)))
-          (Thread/sleep 200)
-          (is (= 1 (count @!payloads))))))))
+      (let [log (capture-log
+                 #(browser/with-page
+                    {:slow (make-grid datasource {:source slow-source
+                                                  :timeout-seconds 1})}
+                    (fn [browser]
+                      (let [failed? (fn []
+                                      (and (= "The database took too long"
+                                              (browser/status browser :slow))
+                                           (= "Total unknown"
+                                              (browser/total browser :slow))
+                                           (false? (browser/property
+                                                    browser :slow
+                                                    "data-grid__retry" "hidden"))))]
+                        (is (browser/wait-for failed?))
+                        (browser/send! browser {:type "data-grid/retry-requested"
+                                                :grid/id "slow"})
+                        (is (browser/wait-for
+                             (fn [] (= "Loading" (browser/status browser :slow)))))
+                        (is (true? (browser/property browser :slow
+                                                     "data-grid__retry" "hidden")))
+                        (is (browser/wait-for failed?))))))]
+        (is (str/includes? log "query failed grid=:slow"))
+        (is (browser/wait-for #(zero? (busy-threads))))))))
+
+(deftest queries-that-nobody-waits-for-are-cancelled
+  (databases/with-each
+    (fn [datasource]
+      (let [log (capture-log
+                 (fn []
+                   (browser/with-page
+                     {:slow (make-grid datasource {:source slow-source
+                                                   :timeout-seconds 60})}
+                     (fn [browser]
+                       (testing "by a newer one"
+                         (dotimes [_ 3]
+                           (is (browser/wait-for #(= 2 (busy-threads))))
+                           (browser/send! browser {:type "data-grid/retry-requested"
+                                                   :grid/id "slow"}))
+                         (Thread/sleep 300)
+                         (is (browser/wait-for #(= 2 (busy-threads)))))))
+                   (testing "by the browser leaving"
+                     (is (browser/wait-for #(zero? (busy-threads)))))))]
+        (testing "which is not a failure"
+          (is (= "" log)))))))
+
+(deftest only-allowed-messages-reach-the-program
+  (databases/with-each
+    (fn [datasource]
+      (browser/with-page {:all (make-grid datasource {})}
+        (fn [browser]
+          (browser/wait-until-loaded browser :all)
+          (let [before (count @(:!payloads browser))]
+            (doseq [message [{:type :data-grid/query-requested
+                              :grid/id :all :purpose :rows :request/id 1}
+                             {:type :data-grid/part-changed
+                              :grid/id :all :part :page
+                              :value {:number 1 :size 1000000} :affects #{:page}}
+                             {:type :data-grid/page-requested :grid/id :other :value 2}
+                             {:type :data-grid/page-size-changed :grid/id :all :value 51}
+                             {:type :data-grid/page-requested :grid/id :all :value "x"}
+                             {:type :pavlov.web.server/send-event
+                              :event {:type :pavlov.web.dom/op}}
+                             {:type "data-grid.client/message" :event "{:type"}
+                             {:type "data-grid.client/message"
+                              :event (apply str (repeat 100000 "["))}
+                             {:type :x :terminal true}
+                             nil]]
+              (browser/send! browser message))
+            (Thread/sleep 200)
+            (is (= before (count @(:!payloads browser)))))
+          (testing "and the program still runs"
+            (browser/click! browser :all "data-grid__next-page")
+            (is (browser/wait-for #(= (range 51 101) (browser/ids browser :all))))))))))

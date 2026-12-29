@@ -1,0 +1,73 @@
+(ns pavlov-data-grid.config
+  "Check a grid's config, and fill in its defaults."
+  (:require [clojure.string :as str]
+            [malli.core :as m]
+            [malli.error :as me]
+            [malli.transform :as mt]
+            [pavlov-data-grid.sql :as sql]))
+
+(def ^:private source-schema
+  [:or
+   [:map {:closed true}
+    [:table [:or :keyword [:vector {:min 1} :keyword]]]]
+   [:map {:closed true}
+    [:sql [:cat :string [:* :any]]]]])
+
+(def ^:private column-entries
+  [[:id simple-keyword?]
+   [:label :string]
+   [:column {:optional true} :keyword]
+   [:class {:optional true} :string]])
+
+(def ^:private grid-entries
+  [[:label :string]
+   [:source source-schema]
+   [:row-key {:optional true} [:vector {:min 1} :keyword]]
+   [:page-size {:optional true :default 50} [:int {:min 1}]]
+   [:timeout-seconds {:optional true :default 10} [:int {:min 1}]]])
+
+(defn- schema
+  "Features add the entries that they need, so a key that no feature knows is an
+  error."
+  [features]
+  (let [column (into [:map {:closed true}]
+                     (concat column-entries (mapcat (comp :column :config) features)))]
+    (into [:map {:closed true}
+           [:columns
+            [:and
+             [:vector {:min 1} column]
+             [:fn {:error/message "should have a different :id for each column"}
+              (fn [columns] (or (empty? columns) (apply distinct? (map :id columns))))]]]]
+          (concat grid-entries (mapcat (comp :grid :config) features)))))
+
+(defn- add-column-types
+  [{:keys [label row-key columns] :as config} types]
+  (let [type-of (fn [column-name]
+                  (or (get types (name column-name))
+                      (throw (ex-info
+                              (str "The source of the grid " (pr-str label)
+                                   " has no column " (pr-str (name column-name))
+                                   ". It has "
+                                   (str/join ", " (map pr-str (sort (keys types))))
+                                   ".")
+                              {:column column-name}))))]
+    (run! type-of row-key)
+    (assoc config :columns
+           (mapv #(assoc % :type (type-of (sql/column-name %))) columns))))
+
+(defn prepare
+  "Return `config` with its defaults, and with a `:type` for each column. Throw if
+  something in it is wrong, so that a mistake is found when the app starts.
+
+  `find-types` takes the config and returns a map of column name to type."
+  [config features find-types]
+  (let [schema (schema features)
+        config (m/decode schema config
+                         (mt/default-value-transformer
+                          {::mt/add-optional-keys true}))]
+    (when-let [problem (m/explain schema config)]
+      (let [errors (me/humanize problem)]
+        (throw (ex-info (str "The config of the grid " (pr-str (:label config))
+                             " is not valid: " (pr-str errors))
+                        {:errors errors}))))
+    (add-column-types config (find-types config))))

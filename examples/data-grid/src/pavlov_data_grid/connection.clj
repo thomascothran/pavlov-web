@@ -14,8 +14,9 @@
   - `:parse-event` takes a client's message and returns the event it may cause,
     or nil to drop it. A client can send anything, so this decides what the
     program sees of it.
-  - `:subscribers` is a map of subscribers, as for `bp/make-program!`."
-  [{:keys [make-bthreads parse-event subscribers]}]
+  - `:make-subscribers` takes the Ring request and returns a map of subscribers,
+    as for `bp/make-program!`."
+  [{:keys [make-bthreads parse-event make-subscribers]}]
   (fn [request]
     (let [!program (atom nil)
           submit! (fn [event] (bp/submit-event! @!program event))
@@ -33,7 +34,7 @@
                     (assoc (make-bthreads request)
                            :pavlov.web.server/bridge
                            (server/make-server-bridge-bthread submit! bridge-opts))
-                    {:subscribers subscribers}))]
+                    {:subscribers (make-subscribers request)}))]
       {:ring.websocket/listener
        (assoc listener
               :on-open (fn [websocket]

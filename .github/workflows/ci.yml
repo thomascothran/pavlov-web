@@ -13,6 +13,18 @@ defaults:
 jobs:
   jvm-tests:
     runs-on: ubuntu-latest
+    # The data grid is tested with DuckDB, and with this.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-retries 30
+    env:
+      PG_TEST_URL: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=postgres
     steps:
       - uses: actions/checkout@v7
         with:

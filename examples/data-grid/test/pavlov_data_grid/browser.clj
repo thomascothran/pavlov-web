@@ -1,0 +1,101 @@
+(ns pavlov-data-grid.browser
+  "Stands in for a browser: it keeps what the server's DOM ops set, and sends what
+  a click would send."
+  (:require [clojure.edn :as edn]
+            [clojure.test :refer [is]]
+            [pavlov-data-grid.grid :as grid]
+            [ring.websocket]))
+
+(defn wait-for
+  "Return the first true value of `f`, or nil after ten seconds."
+  [f]
+  (loop [attempts 1000]
+    (or (f)
+        (when (pos? attempts)
+          (Thread/sleep 10)
+          (recur (dec attempts))))))
+
+(defn- apply-op
+  [dom {:keys [selector kind member value args]}]
+  (case [kind member]
+    [:call "setAttribute"] (assoc-in dom [selector (first args)] (second args))
+    [:call "removeAttribute"] (update dom selector dissoc (first args))
+    (assoc-in dom [selector member] value)))
+
+(defn dom
+  "What the ops sent so far have set, as `{selector {property value}}`."
+  [{:keys [!payloads]}]
+  (->> @!payloads
+       (map edn/read-string)
+       (mapcat :ops)
+       (reduce apply-op {})))
+
+(defn property
+  "The value of an attribute or property on `class` in a grid."
+  [browser grid-id class member]
+  (get-in (dom browser)
+          [(str "[data-grid-id=\"" (name grid-id) "\"] ." class) member]))
+
+(defn body [browser grid-id]
+  (property browser grid-id "data-grid__body" "innerHTML"))
+
+(defn status [browser grid-id]
+  (property browser grid-id "data-grid__status" "textContent"))
+
+(defn total [browser grid-id]
+  (property browser grid-id "data-grid__total" "textContent"))
+
+(defn page-number [browser grid-id]
+  (property browser grid-id "data-grid__page-number" "value"))
+
+(defn ids
+  "The first cell of each row shown."
+  [browser grid-id]
+  (mapv (comp parse-long second)
+        (re-seq #"role=\"row\"><div[^>]*>(\d+)<" (or (body browser grid-id) ""))))
+
+(defn loaded?
+  "True when the grid waits for nothing."
+  [browser grid-id]
+  (and (= "false" (property browser grid-id "data-grid__table" "aria-busy"))
+       (not (contains? #{nil "Counting"} (total browser grid-id)))))
+
+(defn wait-until-loaded [browser & grid-ids]
+  (is (wait-for #(every? (partial loaded? browser) grid-ids))))
+
+(defn send!
+  "Send a message as the browser's program does."
+  [{:keys [listener]} message]
+  ((:on-message listener) ::websocket (pr-str message)))
+
+(defn click!
+  "Press a button. One without `pavlov-on-click` sends nothing. Return true if
+  something was sent."
+  [browser grid-id class]
+  (when (property browser grid-id class "pavlov-on-click")
+    (send! browser {:type "data-grid.client/message"
+                    :event (property browser grid-id class "pavlov-send")})
+    true))
+
+(defn enter!
+  "Put `value` in an input whose event is `event-type`."
+  [browser grid-id event-type value]
+  (send! browser {:type "data-grid.client/message"
+                  :event (pr-str {:type event-type :grid/id grid-id})
+                  :value value}))
+
+(defn with-page
+  "Open one WebSocket on a page of `grids`, and call `f` with its browser."
+  ([grids f] (with-page grids {} f))
+  ([grids request f]
+   (let [!payloads (atom [])]
+     (with-redefs [ring.websocket/send (fn [_websocket payload]
+                                         (swap! !payloads conj payload))]
+       (let [handler (grid/websocket-handler (grid/make-page {:grids grids}))
+             listener (:ring.websocket/listener (handler request))
+             browser {:listener listener :!payloads !payloads}]
+         ((:on-open listener) ::websocket)
+         (try
+           (f browser)
+           (finally
+             ((:on-close listener) ::websocket 1000 ""))))))))

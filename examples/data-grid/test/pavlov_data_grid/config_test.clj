@@ -1,0 +1,96 @@
+(ns pavlov-data-grid.config-test
+  "A mistake in a config is found when the app starts, with a message that says
+  where it is."
+  (:require [clojure.test :refer [are deftest is testing]]
+            [pavlov-data-grid.databases :as databases]
+            [pavlov-data-grid.features.paging :as paging]
+            [pavlov-data-grid.grid :as grid]))
+
+(def ^:private config
+  {:label "Things"
+   :source {:table :things}
+   :row-key [:id]
+   :columns [{:id :id :label "ID"}
+             {:id :thing :column :thing_name :label "Name"}]})
+
+(deftest defaults-and-column-types-are-filled-in
+  (databases/with-each
+    (fn [datasource]
+      (let [make (fn [changes]
+                   (:config (grid/make-grid (merge config changes)
+                                            {:datasource datasource})))]
+        (is (= {:page-size 50 :page-sizes [25 50 100] :count :exact :timeout-seconds 10}
+               (select-keys (make {}) [:page-size :page-sizes :count :timeout-seconds])))
+        (is (= 5 (:page-size (make {:page-size 5}))))
+        (is (= [[:a :integer] [:b :decimal] [:c :text] [:d :date] [:e :timestamp]
+                [:f :boolean]]
+               (map (juxt :id :type)
+                    (:columns (make {:row-key [:a]
+                                     :source {:sql ["select 1 as a, 1.5 as b, 'x' as c,
+                                                     current_date as d,
+                                                     current_timestamp as e, true as f
+                                                     where 1 = ?" 1]}
+                                     :columns (mapv #(hash-map :id % :label (name %))
+                                                    [:a :b :c :d :e :f])})))))))))
+
+(deftest mistakes-throw
+  (databases/with-each
+    (fn [datasource]
+      (let [message (fn [changes]
+                      (try
+                        (grid/make-grid (merge config changes) {:datasource datasource})
+                        nil
+                        (catch Exception error
+                          (ex-message error))))]
+        (is (nil? (message {})))
+        (are [expected changes] (re-find expected (str (message changes)))
+          #"no column \"nme\". It has \"id\", \"thing_name\""
+          {:columns [{:id :nme :label "Name"}]}
+
+          #"no column \"key\""
+          {:row-key [:key]}
+
+          #":page-sise \[\"disallowed key\"\]"
+          {:page-sise 10}
+
+          #":sortable \[\"disallowed key\"\]"
+          {:columns [{:id :id :label "ID" :sortable true}]}
+
+          #"different :id for each column"
+          {:columns [{:id :id :label "ID"} {:id :id :label "Again"}]}
+
+          #":page-size"
+          {:page-size 0}
+
+          #":label \[\"missing required key\"\]"
+          {:columns [{:id :id}]}
+
+          #"no_such_table"
+          {:source {:table :no_such_table}})))))
+
+(deftest features-may-not-share-names
+  (databases/with-each
+    (fn [datasource]
+      (let [message (fn [feature]
+                      (try
+                        (grid/make-grid config {:datasource datasource
+                                                :features [paging/feature feature]})
+                        nil
+                        (catch Exception error
+                          (ex-message error))))]
+        (testing "a new feature needs no change to the others"
+          (is (nil? (message {:id :new :sql {:new (fn [query _ _] query)}}))))
+        (are [expected feature] (= (str "Two features of the grid \"Things\" have the "
+                                        expected)
+                                   (message feature))
+          "ID :paging" {:id :paging}
+          "part :page" {:id :new :sql {:page identity}}
+          "bthread :query" {:id :new :bthreads (constantly {:query {}})}
+          "client event :data-grid/page-requested"
+          {:id :new
+           :client-events (constantly {:data-grid/page-requested []})})))))
+
+(deftest a-grid-id-must-suit-html
+  (is (grid/make-page {:grids {:order-lines {}}}))
+  (doseq [id [:a/b "a" (keyword "a\"b") (keyword "a b")]]
+    (is (thrown-with-msg? Exception #"A grid's ID" (grid/make-page {:grids {id {}}})))))
