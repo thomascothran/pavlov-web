@@ -67,6 +67,16 @@
                           :event (pr-str {:type :data-grid/group-opened
                                           :grid/id :all :group address})}))
 
+(defn- focus! [browser address]
+  (browser/send! browser {:type "data-grid.client/message"
+                          :event (pr-str {:type :data-grid/group-focused
+                                          :grid/id :all :group address})}))
+
+(defn- press!
+  "Press a button of a group."
+  [browser address class]
+  (browser/click! browser :all (str class "[data-group=\"" (str/join "." address) "\"]")))
+
 (defn- close! [browser address]
   (browser/send! browser {:type "data-grid.client/message"
                           :event (pr-str {:type :data-grid/group-closed
@@ -87,7 +97,7 @@
 
 (defn- ids [html]
   (mapv (comp parse-long second)
-        (re-seq #"role=\"row\"><div[^>]*>(\d+)<" html)))
+        (re-seq #"role=\"row\"><div[^>]*>(\d+)<" (or html ""))))
 
 (defn- shown-groups
   "The groups of the page, once it has some that are not of the page `before`."
@@ -226,7 +236,7 @@
                           shown (ids (opened browser address))]]
               (is (= (take 4 expected) shown))
               (testing "it says how many it leaves out"
-                (is (= (if (< 4 row-count) (str "The first 4 of " row-count " rows") "")
+                (is (= (if (< 4 row-count) (str "1–4 of " row-count " rows") "")
                        (group-property browser address "data-grid__group-status"
                                        "textContent")))))))))))
 
@@ -265,6 +275,7 @@
             (testing "a new grouping has new groups, and a click on an old one does nothing"
               (add! :ok)
               (let [page (shown-groups browser page)
+                    _ (browser/wait-until-loaded browser :all)
                     before (count @(:!payloads browser))]
                 (is (not= region (:address (first page))))
                 (open! browser region)
@@ -341,3 +352,182 @@
         (let [plain (html {:columns [{:id :id :label "ID"}]})]
           (is (not (str/includes? plain "data-grid__toolbar")))
           (is (str/includes? plain "role=\"grid\"")))))))
+
+(deftest a-group-in-focus-is-the-whole-grid
+  (databases/with-each
+    (fn [datasource]
+      (let [grid (make-grid datasource {:page-size 70} {})]
+        (doseq [column [:region :name :amount :price :day :at :ok :mood]
+                :let [view [["group" (name column)]]
+                      page (browser/with-page {:all grid} {:views {:all view}}
+                             (fn [browser]
+                               (browser/wait-until-loaded browser :all)
+                               (groups (browser/body browser :all))))]
+                {:keys [address label] row-count :count} page
+                :let [expected (map :id (having column label databases/readings))]]
+          (testing (pr-str column label)
+            (let [shown? (fn [browser]
+                           (browser/wait-for
+                            #(and (= expected (browser/ids browser :all))
+                                  (= (str row-count (if (= 1 row-count) " row" " rows"))
+                                     (browser/total browser :all)))))
+                  link (browser/with-page {:all grid} {:views {:all view}}
+                         (fn [browser]
+                           (browser/wait-until-loaded browser :all)
+                           (focus! browser address)
+                           (is (shown? browser))
+                           (is (= label
+                                  (browser/property
+                                   browser :all
+                                   "data-grid__crumb[data-place=\"1\"] .data-grid__group-value"
+                                   "textContent")))
+                           (browser/view browser :all)))]
+              (testing "and a link leads there"
+                (browser/with-page {:all grid} {:views {:all link}}
+                  (fn [browser] (is (shown? browser))))))))))))
+
+(deftest a-focus-on-numbers-and-times-of-every-kind
+  (databases/with-each
+    (fn [datasource]
+      (jdbc/execute! datasource
+                     ["create table kinds as
+                       select i as id, cast(i / 10.0 as real) as r,
+                              cast(i / 10.0 as double precision) as d,
+                              cast(1e200 * i as double precision) as big,
+                              cast(i as bigint) * 1000000000000 as b,
+                              cast(i / 8.0 as numeric(30, 10)) as n,
+                              sum(i) over (order by i) as s,
+                              timestamp '2026-01-02 03:04:05.678' + i * interval '1 minute' as t,
+                              timestamptz '2026-01-02 03:04:05.678+02' + i * interval '1 minute' as tz
+                       from generate_series(1, 5) as t(i)"])
+      (doseq [column [:r :d :big :b :n :s :t :tz]]
+        (testing column
+          (let [grid (grid/make-grid {:label "Kinds" :source {:table :kinds} :row-key [:id]
+                                      :columns [{:id :id :label "ID"}
+                                                {:id column :label "Value" :group? true}]}
+                                     {:datasource datasource})
+                shown? (fn [browser] (browser/wait-for #(= [3] (browser/ids browser :all))))
+                link (browser/with-page {:all grid} {:views {:all [["group" (name column)]]}}
+                       (fn [browser]
+                         (browser/wait-until-loaded browser :all)
+                         (is (= [3] (ids (opened browser [1 2]))))
+                         (focus! browser [1 2])
+                         (is (shown? browser))
+                         (browser/view browser :all)))]
+            (browser/with-page {:all grid} {:views {:all link}}
+              (fn [browser] (is (shown? browser) (pr-str link))))))))))
+
+(deftest a-focus-within-groups-and-the-way-back
+  (databases/with-each
+    (fn [datasource]
+      (browser/with-page {:all (make-grid datasource {:page-size 70} {})}
+        {:views {:all [["group" "region"] ["group" "ok"] ["group" "mood"]]}}
+        (fn [browser]
+          (browser/wait-until-loaded browser :all)
+          (let [page (groups (browser/body browser :all))
+                east (first page)
+                yes (first (filter #(= "Yes" (:label %))
+                                   (groups (opened browser (:address east)))))
+                rows (having :ok "Yes" (having :region "east" databases/readings))]
+            (focus! browser (:address yes))
+            (let [inside (shown-groups browser page)]
+              (is (= (expected-groups :mood rows) (set (map (juxt :label :count) inside))))
+              (is (= [["focus.ok" "true"] ["focus.region" "east"]
+                      ["group" "region"] ["group" "ok"] ["group" "mood"]]
+                     (browser/view browser :all)))
+              (testing "its groups open as others do"
+                (is (= (map :id (having :mood (:label (first inside)) rows))
+                       (ids (opened browser (:address (first inside)))))))
+              (browser/send! browser {:type "data-grid.client/message"
+                                      :event (pr-str {:type :data-grid/focus-left
+                                                      :grid/id :all :depth 1})})
+              (let [outside (shown-groups browser inside)]
+                (is (= (expected-groups :ok (having :region "east" databases/readings))
+                       (set (map (juxt :label :count) outside))))))))))))
+
+(deftest a-group-has-pages
+  (databases/with-each
+    (fn [datasource]
+      (browser/with-page {:all (make-grid datasource {:group-page-size 4} {})}
+        {:views {:all [["group" "region"]]}}
+        (fn [browser]
+          (browser/wait-until-loaded browser :all)
+          (let [{:keys [address label]} (first (groups (browser/body browser :all)))
+                pages (partition-all 4 (map :id (having :region label databases/readings)))
+                shows? (fn [page range]
+                         (browser/wait-for
+                          #(= [page (str range " of 15 rows") "shown" false]
+                              [(ids (body-of browser address))
+                               (group-property browser address "data-grid__group-status"
+                                               "textContent")
+                               (state-of browser address)
+                               (group-property browser address "data-grid__group-pager"
+                                               "hidden")])))]
+            (open! browser address)
+            (is (shows? (first pages) "1–4"))
+            (is (not (press! browser address "data-grid__group-previous")))
+            (doseq [[class page range] [["next" (second pages) "5–8"]
+                                        ["last" (last pages) "13–15"]
+                                        ["previous" (nth pages 2) "9–12"]
+                                        ["first" (first pages) "1–4"]]]
+              (is (press! browser address (str "data-grid__group-" class)))
+              (is (shows? page range))))))
+      (testing "of groups too, whose number is unknown"
+        (browser/with-page {:all (make-grid datasource {:group-page-size 4} {})}
+          {:views {:all [["group" "region"] ["group" "amount"]]}}
+          (fn [browser]
+            (browser/wait-until-loaded browser :all)
+            (let [{:keys [address label]} (first (groups (browser/body browser :all)))
+                  rows (having :region label databases/readings)
+                  status #(group-property browser address "data-grid__group-status"
+                                          "textContent")]
+              (is (= (expected-groups :amount rows)
+                     (loop [seen [] page (groups (opened browser address))]
+                       (let [seen (into seen (map (juxt :label :count)) page)
+                             before (:address (first page))]
+                         ;; The rows of one that is not on the first page.
+                         (when (< 4 (count seen))
+                           (is (= (map :id (having :amount (:label (first page)) rows))
+                                  (ids (opened browser before)))))
+                         (if (press! browser address "data-grid__group-next")
+                           (recur seen
+                                  (browser/wait-for
+                                   #(let [page (groups (body-of browser address))]
+                                      (when (and (not= before (:address (first page)))
+                                                 (= "shown" (state-of browser address)))
+                                        page))))
+                           (do (is (re-matches #"Groups [0-9]+–[0-9]+" (status)))
+                               (is (apply distinct? seen))
+                               (set seen))))))))))))))
+
+(deftest groups-stay-open-in-another-order
+  (databases/with-each
+    (fn [datasource]
+      (browser/with-page {:all (make-grid datasource)}
+        {:views {:all [["group" "region"] ["group" "ok"]]}}
+        (fn [browser]
+          (browser/wait-until-loaded browser :all)
+          (let [page (groups (browser/body browser :all))
+                labelled (fn [label groups] (first (filter #(= label (:label %)) groups)))
+                yes (labelled "Yes" (groups (opened browser (:address (labelled "west" page)))))
+                rows (map :id (having :ok "Yes" (having :region "west" databases/readings)))]
+            (is (= rows (ids (opened browser (:address yes)))))
+            (browser/send! browser {:type "data-grid.client/message"
+                                    :event (pr-str {:type :data-grid/sort-clicked
+                                                    :grid/id :all :column :id})})
+            (browser/send! browser {:type "data-grid.client/message"
+                                    :event (pr-str {:type :data-grid/sort-clicked
+                                                    :grid/id :all :column :id})})
+            (is (= (reverse rows)
+                   (browser/wait-for
+                    #(let [west (labelled "west" (groups (browser/body browser :all)))
+                           yes (labelled "Yes" (groups (body-of browser (:address west))))
+                           shown (ids (some->> yes :address (body-of browser)))]
+                       (when (= (reverse rows) shown)
+                         shown)))))
+            (testing "and the others are closed"
+              (is (= 2 (count (filter (fn [[_ properties]]
+                                        (= "shown" (get properties "data-state")))
+                                      (filter (fn [[selector _]]
+                                                (str/includes? selector "group-rows[data-group=\"3"))
+                                              (browser/dom browser)))))))))))))

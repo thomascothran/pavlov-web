@@ -1,6 +1,7 @@
 (ns pavlov-data-grid.grid
   "Make grids from configs, and pages from grids. See PLAN.md."
-  (:require [pavlov-data-grid.client-events :as client-events]
+  (:require [pavlov-data-grid.cells :as cells]
+            [pavlov-data-grid.client-events :as client-events]
             [pavlov-data-grid.config :as config]
             [pavlov-data-grid.connection :as connection]
             [pavlov-data-grid.core :as core]
@@ -38,11 +39,14 @@
         features))
 
 (defn- make-bthreads
-  "The bthreads of one grid, with the grid's ID in their names. Features find the
-  function that draws rows in the config that they get."
+  "The bthreads of one grid, with the grid's ID in their names. Features find two
+  functions in the config that they get: `:rows->html` draws rows, and `:group-label`
+  takes a column's ID and a value, and returns the text of its group."
   [grid-id {:keys [config features] :as grid}]
   (let [rows->html (html/make-rows->html grid-id grid)
-        config (assoc config :rows->html rows->html)]
+        config (assoc config
+                      :rows->html rows->html
+                      :group-label (cells/make-group-label config))]
     (into {}
           (for [bthreads (cons (core/make-bthreads grid-id rows->html)
                                (for [{:keys [bthreads]} features
@@ -104,7 +108,9 @@
   - `:page-size` is the number of rows to show, 50 by default
   - `:page-sizes` are the sizes to choose from
   - `:max-group-depth` is the most columns to group by at once, 3 by default
-  - `:group-page-size` is the number of rows that an open group shows, 50 by default
+  - `:group-page-size` is the number of rows on a page of an open group, 50 by default
+  - `:max-open-groups` is the most groups that are open at once, 10 by default. Opening
+    another closes the oldest. Each is a query when the rows change
   - `:count` is `:exact`, or `:none` for a source that is too large to count
   - `:timeout-seconds` is the most time that a query may take, 10 by default
 

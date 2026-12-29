@@ -669,6 +669,8 @@
   /* Grouping */
 
   .data-grid__toolbar {
+    display: grid;
+    gap: 0.5rem;
     padding: 0.5rem 0.75rem;
     border-bottom: 1px solid var(--dg-line);
     border-radius: var(--dg-radius) var(--dg-radius) 0 0;
@@ -686,6 +688,13 @@
     gap: 0.375rem;
   }
 
+  /* All columns are in the way to the group in focus. */
+  .data-grid__group-bar:not(
+      :has(:is(.data-grid__group-chip, .data-grid__add-group):not([hidden]))
+    ) {
+    display: none;
+  }
+
   .data-grid__group-bar-label {
     margin-right: 0.375rem;
     color: var(--dg-text-dim);
@@ -693,6 +702,52 @@
     font-weight: 600;
     letter-spacing: var(--dg-heading-spacing);
     text-transform: var(--dg-heading-case);
+  }
+
+  /* The way to the group in focus, and back */
+  .data-grid__crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1.5rem;
+    padding: 0.125rem 0.25rem;
+    border-left: 2px solid var(--dg-accent);
+    background: linear-gradient(90deg, var(--dg-accent-soft), transparent 60%);
+  }
+
+  .data-grid__crumb {
+    position: relative;
+    min-width: 0;
+    height: var(--dg-control-height);
+    padding: 0 0.375rem;
+    overflow-wrap: anywhere;
+    border: 1px solid transparent;
+    border-radius: var(--dg-radius-control);
+    background: none;
+    color: var(--dg-accent);
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .data-grid__crumb .data-grid__group-value {
+    color: inherit;
+  }
+
+  .data-grid__crumb:not([data-place="0"])::before {
+    position: absolute;
+    left: -1.05rem;
+    color: var(--dg-text-dim);
+    content: "›" / "";
+  }
+
+  .data-grid__crumb:hover {
+    background: var(--dg-accent-soft);
+  }
+
+  .data-grid__crumb[aria-current="true"] {
+    background: none;
+    color: var(--dg-text-strong);
+    cursor: default;
   }
 
   .data-grid__group-chip {
@@ -772,8 +827,31 @@
     white-space: nowrap;
   }
 
-  .data-grid__group-toggle:only-child {
-    flex: 1;
+  /* It is there for the row under the pointer, and always where there is none. */
+  .data-grid__group-focus {
+    flex: none;
+    height: 1.5rem;
+    margin-left: -0.5rem;
+    padding: 0 0.5rem;
+    border: 1px solid var(--dg-line-strong);
+    border-radius: var(--dg-radius-control);
+    background: var(--dg-bg-control);
+    color: var(--dg-text-dim);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.846em;
+    transition: opacity 120ms;
+  }
+
+  .data-grid__group-focus:hover {
+    border-color: var(--dg-accent);
+    color: var(--dg-accent);
+  }
+
+  @media (hover: hover) {
+    .data-grid__group-row:not(:hover, :focus-within) .data-grid__group-focus {
+      opacity: 0;
+    }
   }
 
   .data-grid__group-arrow {
@@ -894,12 +972,36 @@
     color: var(--dg-bad);
   }
 
-  .data-grid__group-retry {
-    margin-left: 0.75rem;
+  .data-grid__group-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    /* In view when the columns are wider than the grid. */
+    position: sticky;
+    left: calc(0.75rem + var(--dg-level) * 1.25rem);
+  }
+
+  .data-grid__group-status {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .data-grid__group-pager {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  /* The page from before stays while another loads. */
+  .data-grid__group-body {
+    transition: opacity 120ms;
+  }
+
+  .data-grid__group-rows[data-state="loading"] > .data-grid__group-body {
+    opacity: 0.4;
   }
 
   /* A quick answer then does not flash. */
-  .data-grid__group-rows[data-state="loading"] > .data-grid__group-note {
+  .data-grid__group-rows[data-state="loading"]
+    > .data-grid__group-note:has(.data-grid__group-pager[hidden]) {
     animation: data-grid-enter 200ms 150ms backwards;
   }
 

@@ -64,6 +64,7 @@ async function withPage(run, fragment = "") {
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.evaluateOnNewDocument(recordSockets);
@@ -98,7 +99,12 @@ before(async () => {
   browser = await puppeteer.launch({
     executablePath: chromePath(),
     headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    args: [
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      // A mouse, also on a computer that has none.
+      "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+    ],
   });
 });
 
@@ -291,7 +297,8 @@ test("groups open inside each other, and a link keeps the grouping", async () =>
     assert.equal(await page.$(`${grid}.data-grid__group-menu:popover-open`), null);
     assert.ok(await page.$(`${grid}.data-grid__add-group:focus`));
     await groupBy("status");
-    await waitForText(page, toggles, "ap-east");
+    // The page before had the same regions. This one is of the third query.
+    await waitForText(page, `${toggles}[data-group^="3."]`, "ap-east");
     // There is no room for more, so that button is gone.
     await page.waitForSelector(`${grid}.data-grid__group-chip[data-place="1"]:focus`);
 
@@ -315,10 +322,47 @@ test("groups open inside each other, and a link keeps the grouping", async () =>
     assert.ok(cells.every(([region, status]) => region === "ap-east" && status === "critical"));
     assert.match(
       await text(page, `${innerRows} .data-grid__group-status`),
-      /^The first 50 of [0-9,]+ rows$/,
+      /^1–50 of [0-9,]+ rows$/,
     );
 
-    await page.click(toggles);
+    // The next page takes the place of this one, and the keyboard stays on the button.
+    const firstNode = `${innerRows} .data-grid__cell`;
+    const before = await text(page, firstNode);
+    await page.focus(`${innerRows} .data-grid__group-next`);
+    await page.keyboard.press("Enter");
+    await waitForText(page, `${innerRows} .data-grid__group-status`, "51–100 of ");
+    await page.waitForFunction(
+      (selector, before) => document.querySelector(selector).textContent !== before,
+      {},
+      firstNode,
+      before,
+    );
+    assert.equal((await page.$$(`${innerRows} .data-grid__row`)).length, 50);
+    assert.ok(await page.$(`${innerRows} .data-grid__group-next:focus`));
+
+    // Both groups are still open when the rows have another order.
+    const second = await text(page, firstNode);
+    await page.click(`${grid}.data-grid__heading[data-column="latency"] button`);
+    await page.waitForFunction(
+      (selector, second) => {
+        const cell = document.querySelector(selector);
+        return cell && cell.textContent !== second;
+      },
+      { timeout: 10_000 },
+      firstNode,
+      second,
+    );
+    const latencies = await page.$$eval(`${innerRows} .data-grid__row`, (rows) =>
+      rows.map((row) => parseFloat(row.children[3].textContent)),
+    );
+    assert.equal(latencies.length, 50);
+    assert.deepEqual(latencies, latencies.toSorted((a, b) => a - b));
+    assert.equal(
+      (await page.$$(`${grid}.data-grid__group-toggle[aria-expanded="true"]`)).length,
+      2,
+    );
+
+    await page.click(`${toggles}[aria-expanded="true"]`);
     await page.waitForFunction(
       (selector) => !document.querySelector(selector),
       {},
@@ -336,6 +380,68 @@ test("groups open inside each other, and a link keeps the grouping", async () =>
       ),
       ["Region", "Status"],
     );
+  }, hash);
+});
+
+test("a group in focus is the whole grid, and a link leads there", async () => {
+  const grid = '[data-grid-id="telemetry"] ';
+  const total = (page, expected) =>
+    page.waitForFunction(
+      (selector, expected) =>
+        new RegExp(expected).test(document.querySelector(selector)?.textContent),
+      { timeout: 10_000 },
+      `${grid}.data-grid__total`,
+      expected,
+    );
+  const crumbs = (page) =>
+    page.$$eval(`${grid}.data-grid__crumb:not([hidden])`, (crumbs) =>
+      crumbs.map((crumb) => crumb.textContent),
+    );
+  const visible = (page, selector) => page.$eval(selector, (e) => e.checkVisibility());
+  let hash;
+  await withPage(async (page) => {
+    await total(page, "^6 groups$");
+    assert.equal(await visible(page, `${grid}.data-grid__crumbs`), false);
+    // The button shows when the pointer is on its row, or the keyboard on it.
+    const button = `${grid}.data-grid__group-focus`;
+    const shown = (opacity) =>
+      page.waitForFunction(
+        (button, opacity) =>
+          getComputedStyle(document.querySelector(button)).opacity === opacity,
+        {},
+        button,
+        opacity,
+      );
+    await shown("0");
+    await page.hover(`${grid}.data-grid__group-row`);
+    await shown("1");
+    await page.click(button);
+    await total(page, "^3 groups$");
+    assert.deepEqual(await crumbs(page), ["All groups", "Region ap-east"]);
+    assert.ok(await page.$(`${grid}.data-grid__crumb[aria-current="true"]:focus`));
+
+    await page.focus(button);
+    await page.keyboard.press("Enter");
+    await total(page, "^[0-9,]+ rows$");
+    assert.deepEqual(await crumbs(page), ["All groups", "Region ap-east", "Status critical"]);
+    // Nothing is left to group by.
+    assert.equal(await visible(page, `${grid}.data-grid__group-bar`), false);
+    await page.waitForFunction(() => location.hash.includes("focus.status=critical"));
+    hash = await page.evaluate(() => location.hash);
+  }, "#telemetry.group=region&telemetry.group=status");
+  await withPage(async (page) => {
+    await total(page, "^[0-9,]+ rows$");
+    await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
+    const cells = await page.$$eval(rows("telemetry"), (rows) =>
+      rows.map((row) => `${row.children[1].textContent} ${row.children[2].textContent}`),
+    );
+    assert.deepEqual([...new Set(cells)], ["ap-east critical"]);
+    await page.click(`${grid}.data-grid__crumb[data-place="1"]`);
+    await total(page, "^3 groups$");
+    await page.click(`${grid}.data-grid__crumb[data-place="0"]`);
+    await total(page, "^6 groups$");
+    assert.ok(await page.$(`${grid}.data-grid__group-chip[data-place="0"]:focus`));
+    await page.waitForFunction(() => !location.hash.includes("focus"));
   }, hash);
 });
 

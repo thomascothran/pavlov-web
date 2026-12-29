@@ -29,11 +29,8 @@
   [grid-id {:keys [config features]}]
   (let [columns (:columns config)
         [before after] (split-with (comp nil? :aggregates) (rest columns))
-        labels (into {}
-                     (for [{:keys [id label group?] :as column} columns
-                           :when group?]
-                       [id {:column-label label
-                            :value->label (cells/make-value->group-label column)}]))
+        column-labels (into {} (map (juxt :id :label)) columns)
+        group-label (cells/make-group-label config)
         aggregate->text (into {}
                               (for [{:keys [id aggregates] :as column} columns
                                     aggregate aggregates]
@@ -47,13 +44,12 @@
                         [:span {:class "data-grid__aggregate-name"} (name aggregate)]
                         " " ((aggregate->text [id aggregate]) value)]))]
     (fn [address column-id {:keys [value] row-count :count :as group}]
-      (let [{:keys [column-label value->label]} (labels column-id)
-            label (list
-                   [:span {:class "data-grid__group-column"} column-label]
+      (let [label (list
+                   [:span {:class "data-grid__group-column"} (column-labels column-id)]
                    " "
                    [:span {:class ["data-grid__group-value"
                                    (when (contains? #{nil ""} value) "is-none")]}
-                    (value->label value)]
+                    (group-label column-id value)]
                    " "
                    [:span {:class "data-grid__group-count"}
                     (view/grouped-digits row-count)
@@ -84,10 +80,11 @@
   [grid-id grid]
   (let [row->hiccup (make-row->hiccup grid-id grid)
         group->hiccup (make-group->hiccup grid-id grid)]
-    (fn [{:keys [address rows group-by]}]
+    (fn [{:keys [address rows group-by offset] :or {offset 0}}]
       (chassis/html
        (if group-by
-         (map-indexed (fn [i group] (group->hiccup (conj address i) group-by group))
+         (map-indexed (fn [i group]
+                        (group->hiccup (conj address (+ offset i)) group-by group))
                       rows)
          (map row->hiccup rows))))))
 

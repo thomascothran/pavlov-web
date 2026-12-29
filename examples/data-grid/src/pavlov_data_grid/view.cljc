@@ -70,6 +70,18 @@
   (cond-> query
     condition (update :where #(if % [:and % condition] condition))))
 
+(defn having-values
+  "Leave only the rows that have some values. `path` is a vector of `[column-id value]`,
+  and the config that a feature's SQL function gets has the dialect."
+  [query path {:keys [dialect] :as config}]
+  (reduce (fn [query [column-id value]]
+            (let [expression (expression (find-column config column-id) dialect)]
+              (add-condition query (if (nil? value)
+                                     [:is expression nil]
+                                     [:= expression value]))))
+          query
+          path))
+
 (defn send-ops
   "Ask the browser to apply DOM ops."
   [ops]
@@ -124,6 +136,20 @@
   "The browser event that asks for an element's `pavlov-send` to be sent. An
   element names it in `pavlov-on-click`, `pavlov-on-change` and so on."
   ":data-grid.client/message")
+
+(defn button-ops
+  "Make a button send `event`, or nothing if it is nil. It is then not `disabled`, because
+  that would take the focus away from someone who presses it with the keyboard."
+  [grid-id class event]
+  (if event
+    [(set-attribute grid-id class "aria-disabled" false)
+     (set-attribute grid-id class "pavlov-on-click" message-type)
+     (set-attribute grid-id class "pavlov-send" (message event))]
+    [(set-attribute grid-id class "aria-disabled" true)
+     {:selector (selector grid-id class)
+      :kind :call
+      :member "removeAttribute"
+      :args ["pavlov-on-click"]}]))
 
 (defn grouped-digits
   "1234567 as \"1,234,567\"."

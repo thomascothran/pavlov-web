@@ -158,7 +158,7 @@
        [:h1 "Network telemetry"]
        [:p "A million made-up rows in DuckDB. Click a heading to sort, and Shift-click"
         " to sort by several. Group by region and status, and open a group to see what"
-        " is in it. Click a region to see its critical nodes. The address keeps the"
+        " is in it, or focus on it. Click a region to see its critical nodes. The address keeps the"
         " view, so you can share it."]]
       [:div {:class "themes" :role "group" :aria-label "Theme"}
        (theme-button "cyber" "Cyber")

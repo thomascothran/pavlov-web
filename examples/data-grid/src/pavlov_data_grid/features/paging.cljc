@@ -111,33 +111,19 @@
                                                (if announced #{:page} #{})
                                                (params config page))}))]))))
 
-(defn- button-ops
-  "Make a button lead to page `number`, or to none if it is nil. It is not
-  `disabled`, because that would take the focus away from someone who presses it
-  with the keyboard."
-  [grid-id class number]
-  [(view/set-attribute grid-id class "aria-disabled" (nil? number))
-   (if number
-     (view/set-attribute grid-id class "pavlov-on-click" view/message-type)
-     {:selector (view/selector grid-id class)
-      :kind :call
-      :member "removeAttribute"
-      :args ["pavlov-on-click"]})
-   (view/set-attribute grid-id class "pavlov-send"
-                       (view/message {:type :data-grid/page-requested
-                                      :grid/id grid-id
-                                      :value (or number 1)}))])
-
 (defn- pager-ops
   [grid-id {:keys [number size more?] :as pager}]
   (let [last-page (last-page pager)
-        next? (if last-page (< number last-page) more?)]
+        next? (if last-page (< number last-page) more?)
+        to-page (fn [number]
+                  {:type :data-grid/page-requested :grid/id grid-id :value number})]
     (concat
-     (button-ops grid-id "data-grid__first-page" (when (< 1 number) 1))
-     (button-ops grid-id "data-grid__previous-page" (when (< 1 number) (dec number)))
-     (button-ops grid-id "data-grid__next-page" (when next? (inc number)))
-     (button-ops grid-id "data-grid__last-page"
-                 (when (and last-page (< number last-page)) last-page))
+     (view/button-ops grid-id "data-grid__first-page" (when (< 1 number) (to-page 1)))
+     (view/button-ops grid-id "data-grid__previous-page"
+                      (when (< 1 number) (to-page (dec number))))
+     (view/button-ops grid-id "data-grid__next-page" (when next? (to-page (inc number))))
+     (view/button-ops grid-id "data-grid__last-page"
+                      (when (and last-page (< number last-page)) (to-page last-page)))
      [(view/set-property grid-id "data-grid__page-number" "value" (str number))
       (view/set-property grid-id "data-grid__page-count" "textContent"
                          (if last-page

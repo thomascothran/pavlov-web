@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phases 0 to 4a are done, and phase 4b is next. See [Phases](#phases).
+Status: phases 0 to 4b are done, and phase 4c is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `grouping` and
@@ -99,8 +99,8 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 ```
 
 The keys that work now are `:label`, `:class`, `:source`, `:row-key`, `:sort`,
-`:page-size`, `:page-sizes`, `:count`, `:max-group-depth`, `:group-page-size` and
-`:timeout-seconds`, and for a column `:id`, `:label`, `:column`, `:class`, `:format`,
+`:page-size`, `:page-sizes`, `:count`, `:max-group-depth`, `:group-page-size`,
+`:max-open-groups` and `:timeout-seconds`, and for a column `:id`, `:label`, `:column`, `:class`, `:format`,
 `:sort?`, `:filter`, `:options`, `:max-conditions`, `:group?` and `:aggregates`. Each feature brings its own keys, and a key that no feature knows is
 an error. So the config above is refused until the later phases add the rest. All of
 the options work.
@@ -213,8 +213,8 @@ client events it accepts, its part of the SQL, and its region of the page.
 | `sorting` | Sort order | Nothing |
 | `filtering` | Filters and their errors | Nothing |
 | `conditions` | Conditions set by the host's bthreads | Nothing |
-| `grouping` | Group columns and the focused group | Nothing |
-| `open-groups` | Open groups, and the page of each | A new query, to close them. The page shown, to know its groups |
+| `grouping` | Group columns and the group in focus | Nothing. `open-groups` tells it which group a click was about |
+| `open-groups` | Open groups, and the page of each | A new query, to end what is about the old page. The page shown, to know its groups and open those that were open |
 | `paging` | Page and page size | Changes to `:rows` or `:order`, to return to page 1. The total, to know the last page |
 | `counting` | Total for the main pager | Changes to `:rows`. The query for the rows, to count with the same parts |
 | `columns` | Order, visibility, widths | Nothing |
@@ -379,8 +379,8 @@ this too.
 | `resources/pavlov_data_grid_public/css/data-grid.css` | Structure and themes |
 
 Bthreads are `.cljc` so that browser and server bthreads can be put together in
-one program on the JVM and model checked. `filtering.clj` is the exception, because it
-needs Java's dates, and it runs only on the server. The rows' HTML is made by a function
+one program on the JVM and model checked. `filtering.clj` and `grouping.clj` are the
+exceptions, because they read dates and numbers with Java, and run only on the server. The rows' HTML is made by a function
 passed to the core. Features return their controls as Hiccup, which is only data,
 and change them with DOM ops. So neither depends on Chassis.
 
@@ -413,18 +413,19 @@ against the feature's schema, like anything else from a browser.
 
 ### Events
 
-The events for pages of groups, focus, columns, selection and export are still to come,
-and so is `header-shown`.
+The events for columns, selection and export are still to come, and so is
+`header-shown`.
 
 - Client to server: `retry-requested`, `sort-clicked`, `filter-changed`,
   `filter-added`, `filter-removed`, `filters-cleared`, `grouping-added`,
-  `grouping-removed`, `group-opened`, `group-closed`,
-  `group-page-requested`, `group-focused`, `focus-left`, `page-requested`,
+  `grouping-removed`, `group-opened`, `group-closed`, `group-focused`, `focus-left`,
+  `page-requested`,
   `page-size-changed`,
   `column-moved`, `column-resized`, `column-visibility-toggled`, `row-toggled`,
   `page-selection-toggled`, `export-clicked`, `resume-requested`.
 - Inside the server: `part-changed`, `condition-set`, `query-requested`,
   `rows-loaded`, `count-loaded`, `query-failed`, `page-failed`, `total-changed`,
+  `focus-requested`,
   `view-restored`, `header-shown`, `page-shown`, `selection-changed`.
 - Server to client, besides DOM ops: `view-confirmed`.
 - Inside the browser: `address-opened`, `address-changed`.
@@ -452,8 +453,8 @@ The view is kept in the URL's fragment, as names and texts that a person can rea
 - **A fragment, not a query string**, because browsers do not send fragments to
   the server. Filter values then stay out of server logs. They are still in the
   browser's history and in any link a user shares.
-- It holds sort, filters, page and page size, and later grouping and focus, and
-  column order and visibility. It leaves out selection, open groups, widths and conditions set
+- It holds sort, filters, page, page size, grouping and focus, and later column order
+  and visibility. It leaves out selection, open groups, widths and conditions set
   by the host.
 - What a grid shows by default is not in it.
 - The server sends `view-confirmed` after each change. The `address` bthread requests
@@ -538,7 +539,7 @@ not a guarantee, so the README will advise a `statement_timeout` in the database
 
 ### Clicks on a page that has gone
 
-This matters once rows and groups can be clicked, in phases 4a and 6. A click can
+This matters once rows and groups can be clicked: groups now, and rows in phase 6. A click can
 cross with a new page on the wire. Each rendered page has a number, the
 `:request/id` of its query, and rows and groups are addressed as page number plus
 position. The server keeps the real keys for the current page, and ignores other
@@ -672,9 +673,9 @@ What the user can do, with the phase in which it comes:
 - **4a. Open a group** to load one page of the next level, or of its rows, below it.
   Closed groups cost nothing. Several can be open at once.
 - **4b. Page within a group.** Each open group has its own pager, such as
-  "1–50 of 3,200,000". Another page replaces the rows shown, and does not add to them.
-  The total is the group's own count, so it needs no query. Until then, a line says
-  "The first 50 of 3,200,000 rows".
+  "1–50 of 3,200,000 rows". Another page replaces the rows shown, and does not add to
+  them. The total is the group's own count, so it needs no query. How many groups are in
+  a group is unknown, so there it says "Groups 51–100".
 - **4b. Focus** makes a group the whole grid. Its value becomes a condition, that level
   of grouping goes away, and the main pager takes over. A breadcrumb leads back. This is
   the way to work through a large group. The inline pager is for a quick look.
@@ -682,8 +683,7 @@ What the user can do, with the phase in which it comes:
   closes the oldest. The page therefore has a fixed limit on rows, whatever the size of
   the groups.
 - **4b. Groups stay open** when the rows are sorted or filtered, if they are still on the
-  page. In 4a, new rows close them all. This needs the limit, because each open group is
-  a query.
+  page. Each open group is then a query, which is why there is a limit.
 
 ### Config
 
@@ -707,27 +707,45 @@ What the user can do, with the phase in which it comes:
 - **A group's label is the plain text of its value**, and not a custom cell, which could
   have a button within the button that opens the group.
 - **The count** of the grid is then of groups: "6 groups".
-- **Links** have the columns to group by, as `group=region&group=status`, but not which
-  groups are open.
+- **Links** have the columns to group by and the focus, as
+  `group=region&group=status&focus.region=east`, but not which groups are open. No value
+  is `focus.region.empty=`. A value of over 200 characters is left out, as a link might
+  not fit it.
+- **A group that was open** begins at its first page again when the rows change. One that
+  is not on the new page is forgotten, and does not open if it comes back.
+- **When there are too many**, the oldest that has no open group in it closes. So the one
+  just opened, and those around it, never do. `:max-open-groups` must therefore be at
+  least the depth of the groups, or it is an error at startup.
+- **Leaving a focus** leads to the first page of the groups, with all of them closed.
+- **Removing a column** that is in the focus also leaves the focus.
 
 ### Modules
 
-`grouping` owns the columns to group by, and `open-groups` the groups that are open.
+`grouping` owns the columns to group by and the focus, and `open-groups` the groups that
+are open.
 
-- The part `:grouping` is a vector of the columns that are still to group by, such as
-  `[:region :status]`. Its SQL function turns the query for rows into one for the groups
-  of the first. If it is empty, the query stays as it is.
+- The part `:grouping` has the `:columns` that are still to group by, such as `[:status]`,
+  and the `:focus`, a path such as `[[:region "east"]]`. Its SQL function adds the values
+  of the focus as conditions, and turns the query for rows into one for the groups of the
+  first column. It is one part, because a focus always changes both.
 - A group's own query has the parts of the page around it, with the rest of the columns
-  as its `:grouping`, and a part `:group` with its values as conditions and its page. So
+  to group by, and a part `:group` with its values as conditions and its page. So
   nothing needs to know how deep it is, and what filters the page also filters the group.
 - **An address** says which group a click is about: the number of the page's query, and
   then a position for each level, such as `[5 2 0]`. A click on a page that has gone
   matches nothing. Values never go to the browser and back.
-- **A bthread for each open group** asks for its rows and shows them. It ends when the
+- **A path** says which group it is in the data, whatever page it is on. The groups to open
+  again are kept as paths.
+- **A focus** starts with a click on an address. The bthread of that list knows its path,
+  and requests `focus-requested` with it, which `grouping` waits for. A host's bthread can
+  request it too.
+- **A bthread for each page of an open group** asks for its rows and shows them. It ends when the
   group, or one around it, is closed or opened again, and when the page has a new query.
   So a late answer finds nobody waiting. `db.clj` cancels its query at the same moments.
-- Opening a group again loads it again. That is also the "Try again" of a group that
-  failed. A failed group leaves the rest of the grid as it is.
+- **Another page of a group** is the same event as opening it, with a `:page`, and so is
+  the "Try again" of a group that failed. So one rule says what ends the old page. The
+  groups on each page of a group have positions of their own, so a late click cannot open
+  the wrong one. A failed group leaves the rest of the grid as it is.
 - `group-opened` and `group-closed` are two events, and not one that toggles, so that a
   click means the same whatever happened meanwhile.
 
@@ -875,7 +893,8 @@ cells. It proves that nothing depends on the telemetry table.
   `conditions` is tested only in a whole grid.
 - **Any combination:** the grid works with each feature left out in turn.
 - **Groups:** for columns of every type, and up to three levels, each row is in its
-  group, as worked out without a database.
+  group, as worked out without a database. For each group of every type, a focus and the
+  link to it show the same rows. All pages of a group together have each row once.
 - **Generated views:** for random valid view states, walking through the pages
   returns every matching row exactly once, in the order worked out without a
   database. The views are given as links, so this also tests those.
@@ -892,10 +911,10 @@ cells. It proves that nothing depends on the telemetry table.
   - the first query is for the whole of a restored view
   - the browser is told only of whole views
   - what is drawn in a group is the answer to its last query, and the group is open
+  - no more than `:max-open-groups` groups are open
 
   Still to come, with the browser and server bthreads together and a network that can
   delay and fail:
-  - no more than `:max-open-groups` groups are open
   - after a reconnect, the grid shows the last confirmed view. A browser test covers
     the plain case
 - **Cells:** formats on each database, cells that need other columns, that fail and that
@@ -924,7 +943,7 @@ Each ends with something that runs, with all suites passing.
       have them too, on both databases.
 - [x] **4a. Groups.** The group bar with a menu, counts, aggregates, and opening and
       closing groups inside each other. An open group shows its first page.
-- [ ] **4b. Large groups.** A pager for each open group, the limit on open groups,
+- [x] **4b. Large groups.** A pager for each open group, the limit on open groups,
       groups that stay open when the rows are sorted, and focus.
 - [ ] **4c. Dragging** a heading to the group bar.
 - [ ] **5. Browser bthreads.** Column resize, reorder and hide. Active cell.

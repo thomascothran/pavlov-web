@@ -134,7 +134,8 @@
 (defn make-bthreads
   "Return `{name bthread}` for one grid. `rows->html` draws the rows. It takes a map
   with the `:rows`, their `:address`, which is a vector with the number of the query, and
-  `:group-by`, the column whose groups they are, if they are groups."
+  `:group-by`, the column whose groups they are, if they are groups. A feature that draws
+  another page than the first can add its `:offset`."
   [grid-id rows->html]
   {:query (make-query-bthread grid-id)
    :rows (make-rows-bthread grid-id rows->html)

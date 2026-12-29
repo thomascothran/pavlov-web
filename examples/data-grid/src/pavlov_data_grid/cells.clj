@@ -70,6 +70,14 @@
         (= "" value) "Empty text"
         :else (value->text value)))))
 
+(defn make-group-label
+  "Return a function that takes a column's ID and a value, and returns the text of its
+  group."
+  [{:keys [columns]}]
+  (let [labels (into {} (map (juxt :id make-value->group-label)) columns)]
+    (fn [column-id value]
+      ((labels column-id) value))))
+
 (def ^:private sample-of-type
   {:integer 1
    :decimal 1.5M

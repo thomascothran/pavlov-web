@@ -6,22 +6,26 @@
 
 (def ^:private config
   {:max-group-depth 2
+   :group-label (fn [_column-id value] (str value))
    :columns [{:id :region :label "Region" :group? true}
              {:id :status :label "Status" :group? true}
              {:id :day :label "Day" :group? true}
              {:id :node :label "Node"}]})
 
 (defn- run
-  "What is announced after `events`, as `:parts`, and what the DOM ops set."
+  "What is announced after `events`, as `:parts` and `:focuses`, and what the DOM ops set."
   [events]
   (let [!parts (atom [])
+        !focuses (atom [])
         !ops (atom {})
         program (bp/make-program!
                  ((:bthreads grouping/feature) :g config)
                  {:subscribers
                   {:seen (fn [event _program]
                            (when (= :data-grid/part-changed (:type event))
-                             (swap! !parts conj ((juxt :value :affects :params) event)))
+                             (swap! !parts conj
+                                    ((juxt (comp :columns :value) :affects :params) event))
+                             (swap! !focuses conj (:focus (:value event))))
                            (doseq [{:keys [selector member value args]}
                                    (get-in event [:event :ops])]
                              (swap! !ops assoc
@@ -31,7 +35,7 @@
     (doseq [event events]
       (bp/submit-event! program (assoc event :grid/id :g)))
     @(bp/stop! program)
-    {:parts @!parts :ops @!ops}))
+    {:parts @!parts :focuses @!focuses :ops @!ops}))
 
 (defn- add [column] {:type :data-grid/grouping-added :column column})
 (defn- drop-column [column] {:type :data-grid/grouping-removed :column column})
@@ -79,3 +83,95 @@
     (testing "a link does not take the focus"
       (is (not-any? #(= "focus" (second %))
                     (keys (:ops (run [connected (view "day")]))))))))
+
+(defn- focus [& path] {:type :data-grid/focus-requested :path (vec path)})
+(defn- leave [depth] {:type :data-grid/focus-left :depth depth})
+
+(deftest a-group-in-focus
+  (let [start [(add :status) (add :region)]
+        after (fn [& events]
+                (let [{:keys [parts focuses]} (run (into start events))]
+                  [(first (peek parts)) (peek focuses)]))]
+    (testing "takes its column out of the grouping, until the user leaves it"
+      (is (= [[:region] [[:status "down"]]] (after (focus [:status "down"]))))
+      (is (= [[] [[:status "down"] [:region nil]]]
+             (after (focus [:status "down"]) (focus [:region nil]))
+             (after (focus [:status "down"] [:region nil]))))
+      (is (= [[:region] [[:status "down"]]]
+             (after (focus [:status "down"] [:region nil]) (leave 1))))
+      (is (= [[:status :region] []]
+             (after (focus [:status "down"] [:region nil]) (leave 0)))))
+    (testing "must fit the grouping"
+      (is (= [[:status :region] []] (after (focus [:region "east"])))))
+    (testing "goes when its column does, and stays when another does"
+      (is (= [[:region] []] (after (focus [:status "down"]) (drop-column :status))))
+      (is (= [[] [[:status "down"]]]
+             (after (focus [:status "down"]) (drop-column :region)))))))
+
+(deftest a-focus-in-a-link
+  (let [column-of-type (fn [type] {:id :region :label "Region" :type type :group? true})
+        there-and-back
+        (fn [type value]
+          (with-redefs [config (assoc config :columns [(column-of-type type)])]
+            (let [params (peek (peek (:parts (run [(add :region) (focus [:region value])]))))
+                  restored (run [{:type :data-grid/view-restored :params params}])]
+              (is (= params (peek (peek (:parts restored)))) "the link stays the same")
+              (get-in (peek (:focuses restored)) [0 1] ::none))))]
+    (doseq [[type values]
+            {:text ["east" "" "it's 100%"]
+             :other ["calm"]
+             :boolean [true false]
+             :integer [7 -7 (biginteger 100000000000000000000)]
+             :decimal [1.50M -0.25M 0.1 1.0E300 1.0E-7 ##Inf]
+             :date [(java.time.LocalDate/of 2026 1 2)]
+             :timestamp [(java.time.LocalDateTime/of 2026 1 2 3 4)
+                         (java.time.LocalDateTime/of 2026 1 2 3 4 5 678000000)
+                         (java.time.OffsetDateTime/parse "2026-01-02T03:04:05+02:00")]}
+            value (conj values nil)]
+      (is (let [back (there-and-back type value)]
+            (if (number? value) (== value back) (= value back)))
+          (pr-str type value)))
+    (testing "a time from PostgreSQL's driver"
+      (is (= (java.time.LocalDateTime/of 2026 1 2 3 4)
+             (there-and-back :timestamp (java.sql.Timestamp/valueOf "2026-01-02 03:04:00")))))
+    (testing "a number with few bits, as the database compares it with others"
+      (is (= (bigdec (str (double (float 0.1)))) (there-and-back :decimal (float 0.1)))))
+    (testing "what is wrong is left out"
+      (doseq [[type text] [[:integer "x"] [:integer ""] [:decimal "."] [:decimal "1.2.3"]
+                           [:boolean "maybe"] [:date "2026-13-01"] [:timestamp "today"]
+                           [:text (apply str (repeat 201 "x"))]]]
+        (with-redefs [config (assoc config :columns [(column-of-type type)])]
+          (let [{:keys [parts focuses]}
+                (run [{:type :data-grid/view-restored
+                       :params [["group" "region"] ["focus.region" text]]}])]
+            (is (= [[:region] []] [(first (peek parts)) (peek focuses)])
+                (pr-str type text))))))
+    (testing "and so is one on a column that is not grouped by, or after a gap"
+      (let [{:keys [parts focuses]}
+            (run [{:type :data-grid/view-restored
+                   :params [["group" "region"] ["group" "status"]
+                            ["focus.status" "down"] ["focus.day" "2026-01-02"]]}])]
+        (is (= [[:region :status] []] [(first (peek parts)) (peek focuses)]))))))
+
+(deftest the-way-back-from-a-focus
+  (let [connected {:type :pavlov.web.server/connected}
+        crumb #(str "crumb[data-place=\"" % "\"]")
+        ops-after (fn [& events]
+                    (:ops (run (into [connected (add :status) (add :region)] events))))]
+    (let [ops (ops-after (focus [:status "down"]))]
+      (is (false? (ops ["crumbs" "hidden"])))
+      (is (= [false false true] (map #(ops [(crumb %) "hidden"]) (range 3))))
+      (is (= ["false" "true"] (map #(ops [(crumb %) "aria-current"]) (range 2))))
+      (is (= ["Status" "down"]
+             (for [class ["group-column" "group-value"]]
+               (ops [(str (crumb 1) " .data-grid__" class) "textContent"]))))
+      (is (= "Region" (ops [(str "group-chip[data-place=\"0\"]") "textContent"])))
+      (testing "and the keyboard is there"
+        (is (contains? ops [(crumb 1) "focus"])))
+      (testing "without a choice of the column in focus, nor room for more"
+        (is (true? (ops ["group-choice[data-column=\"status\"]" "hidden"])))
+        (is (true? (ops ["add-group" "hidden"])))))
+    (let [ops (ops-after (focus [:status "down"]) (leave 0))]
+      (is (true? (ops ["crumbs" "hidden"])))
+      (is (= "Status" (ops [(str "group-chip[data-place=\"0\"]") "textContent"])))
+      (is (contains? ops ["group-chip[data-place=\"0\"]" "focus"])))))

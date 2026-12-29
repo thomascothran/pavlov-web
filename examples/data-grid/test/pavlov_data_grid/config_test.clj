@@ -122,6 +122,11 @@
           #":max-group-depth"
           {:max-group-depth 0}
 
+          #":max-open-groups is 1, but 2 groups can be open inside each other"
+          {:max-open-groups 1
+           :columns [{:id :id :label "ID" :group? true}
+                     {:id :thing :column :thing_name :label "Name" :group? true}]}
+
           #":filter .*should be"
           {:columns [{:id :id :label "ID" :filter #{:like}}]})))))
 
