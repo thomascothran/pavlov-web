@@ -9,17 +9,32 @@
   [{:keys [type class]}]
   [(when (contains? #{:integer :decimal} type) "is-number") class])
 
+(defn- header-cells
+  "The rows below the labels, with a cell for each column. A feature that has nothing for
+  any column has no row."
+  [grid-id {:keys [config features]}]
+  (for [header-cell (keep :header-cell features)
+        :let [cells (mapv #(header-cell grid-id %) (:columns config))]
+        :when (some some? cells)]
+    cells))
+
+(defn header-row-count
+  "How many rows there are above those of the page. Screen readers count them too."
+  [grid-id grid]
+  (inc (count (header-cells grid-id grid))))
+
 (defn- make-row->hiccup
   [grid-id {:keys [config cells]}]
   (let [columns (vec (for [[i {:keys [id] :as column}] (map-indexed vector (:columns config))]
                        {:attributes {:class (into ["data-grid__cell"]
                                                   (column-classes column))
                                      :role "gridcell"
-                                     :aria-colindex (inc i)}
+                                     :aria-colindex (inc i)
+                                     :tabindex -1}
                         :row->content (cells/make-row->content grid-id column
                                                                (get cells id))}))]
-    (fn [row]
-      [:div {:class "data-grid__row" :role "row"}
+    (fn [row row-index]
+      [:div {:class "data-grid__row" :aria-rowindex row-index :role "row"}
        (for [{:keys [attributes row->content]} columns]
          [:div attributes (row->content row)])])))
 
@@ -66,7 +81,8 @@
                 :aria-level (dec (count address))}
           [:div {:class "data-grid__group-label"
                  :role "gridcell"
-                 :aria-colindex 1}
+                 :aria-colindex 1
+                 :tabindex -1}
            (reduce (fn [label group-heading] (group-heading grid-id address label))
                    label
                    (keep :group-heading features))
@@ -77,7 +93,8 @@
             [:div {:class (into ["data-grid__cell"] (column-classes column))
                    :data-column (name id)
                    :role "gridcell"
-                   :aria-colindex colindex}
+                   :aria-colindex colindex
+                   :tabindex -1}
              (texts column group)])]
          (for [group-rows (keep :group-rows features)]
            (group-rows grid-id address)))))))
@@ -87,24 +104,31 @@
   and returns HTML."
   [grid-id grid]
   (let [row->hiccup (make-row->hiccup grid-id grid)
-        group->hiccup (make-group->hiccup grid-id grid)]
-    (fn [{:keys [address rows group-by offset] :or {offset 0}}]
+        group->hiccup (make-group->hiccup grid-id grid)
+        header-row-count (header-row-count grid-id grid)
+        rows-before (some :rows-before (:features grid))
+        ;; Its number among all rows, if the page is one of rows. Those of a group have none.
+        row-index (fn [parts i]
+                    (when (and parts rows-before)
+                      (+ header-row-count (rows-before parts) i 1)))]
+    (fn [{:keys [address rows group-by offset parts] :or {offset 0}}]
       (chassis/html
        (if group-by
          (map-indexed (fn [i group]
                         (group->hiccup (conj address (+ offset i)) group-by group))
                       rows)
-         (map row->hiccup rows))))))
+         (map-indexed (fn [i row] (row->hiccup row (row-index parts i))) rows))))))
 
 (defn- headings
   "The row of labels. Features may each put something around a label."
   [grid-id {:keys [config features]}]
-  [:div {:class "data-grid__row" :role "row"}
+  [:div {:class "data-grid__row" :aria-rowindex 1 :role "row"}
    (for [[i {:keys [id label] :as column}] (map-indexed vector (:columns config))]
      [:div (into {:class (into ["data-grid__heading"] (column-classes column))
                   :data-column (name id)
                   :role "columnheader"
-                  :aria-colindex (inc i)}
+                  :aria-colindex (inc i)
+                  :tabindex -1}
                  (keep #(% column) (keep :heading-attributes features)))
       (reduce (fn [label heading] (heading grid-id column label))
               label
@@ -112,11 +136,9 @@
 
 (defn- header-rows
   "A row below the labels for each feature that wants one."
-  [grid-id {:keys [config features]}]
-  (for [header-cell (keep :header-cell features)
-        :let [cells (mapv #(header-cell grid-id %) (:columns config))]
-        :when (some some? cells)]
-    [:div {:class "data-grid__row data-grid__header-row" :role "row"}
+  [grid-id grid]
+  (for [[i cells] (map-indexed vector (header-cells grid-id grid))]
+    [:div {:class "data-grid__row data-grid__header-row" :aria-rowindex (+ 2 i) :role "row"}
      (map-indexed (fn [i cell]
                     [:div {:class "data-grid__header-cell"
                            :role "gridcell"
@@ -158,6 +180,8 @@
       [:div {:class "data-grid__table"
              :aria-busy "true"
              :aria-colcount (count columns)
+             ;; Unknown, until a feature says so.
+             :aria-rowcount -1
              :aria-label label
              ;; One with rows inside each other.
              :role (if (some :group? columns) "treegrid" "grid")

@@ -402,6 +402,7 @@
                :type "button"
                :data-group group
                :aria-expanded "false"
+               :pavlov-enter ""
                :pavlov-on-click view/message-type
                :pavlov-send (view/message {:type :data-grid/group-opened
                                            :grid/id grid-id
@@ -425,14 +426,15 @@
   [group]
   [:span {:class "data-grid__group-pager" :data-group group :role "group"
           :aria-label "Pages of this group" :hidden true}
-   (for [[class label text] [["data-grid__group-first" "First page" "«"]
-                             ["data-grid__group-previous" "Previous page" "‹"]
-                             ["data-grid__group-next" "Next page" "›"]
-                             ["data-grid__group-last" "Last page" "»"]]]
+   (for [[class label text shortcut] [["data-grid__group-first" "First page" "«"]
+                                      ["data-grid__group-previous" "Previous page" "‹" "PageUp"]
+                                      ["data-grid__group-next" "Next page" "›" "PageDown"]
+                                      ["data-grid__group-last" "Last page" "»"]]]
      [:button {:class ["data-grid__button" class]
                :type "button"
                :data-group group
                :aria-disabled "true"
+               :aria-keyshortcuts shortcut
                :aria-label label}
       text])])
 
@@ -448,7 +450,7 @@
            :style (str "--dg-level: " (dec (count address)))}
      [:div {:class "data-grid__group-body" :data-group group :role "presentation"}]
      [:div {:class "data-grid__group-note" :role "row"}
-      [:div {:class "data-grid__group-controls" :role "gridcell"}
+      [:div {:class "data-grid__group-controls" :role "gridcell" :tabindex -1}
        (pager group)
        [:span {:class "data-grid__group-status" :data-group group :role "status"}]
        [:button {:class "data-grid__button data-grid__group-retry"

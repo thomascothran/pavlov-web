@@ -616,6 +616,7 @@
   "A list to choose one from, as `[value text]`."
   [grid-id {:keys [label] :as column} place choices]
   [:select {:class "data-grid__filter-from"
+            :pavlov-enter ""
             :aria-label (control-label (str "Filter " label) place)
             :autocomplete "off"
             :pavlov-on-change view/message-type
@@ -632,6 +633,7 @@
         anchor (str "--" popover-id)]
     (list
      [:button {:class "data-grid__filter-chosen"
+               :pavlov-enter ""
                :type "button"
                :aria-label (control-label (str "Filter " label) place)
                :popovertarget popover-id
@@ -657,6 +659,7 @@
   [grid-id {:keys [label type] :as column} place field]
   [:input (merge {:class ["data-grid__filter-input" (str "data-grid__filter-" (name field))]
                   :type "text"
+                  :pavlov-enter (when (= :from field) "")
                   :aria-label (control-label
                                (str "Filter " label (when (= :to field) ", up to")) place)
                   :hidden (= :to field)

@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phases 0 to 5a are done, and phase 5b is next. See [Phases](#phases).
+Status: phases 0 to 5b are done, and phase 5c is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `columns`,
@@ -402,7 +402,7 @@ and change them with DOM ops. So neither depends on Chassis.
 | `resume` | Begins each connection with the last view the server confirmed |
 | `address` | Only the browser has the address bar. Keeps the confirmed view there |
 
-All but `active-cell` and `connection-status` exist. They follow the same coupling rules. Everything else is
+All but `connection-status` exist. They follow the same coupling rules. Everything else is
 forwarded to the server.
 
 `forward-events` has no list of events, which each new feature would have to
@@ -810,9 +810,10 @@ The menus are for the keyboard and for touch, where a drag scrolls. They work fo
   groups stay open on their page, and a filter keeps what the user types.
 - The price is that hidden columns are read and sent as well. That is little for a page of
   rows. For a very large column, leave it out of the config.
-- **The order of the markup is not the order on the screen.** Chrome is told to follow the
-  screen with the Tab key (`reading-flow`). Other browsers may follow the config's order. The
-  active cell in phase 5b goes by the screen everywhere. `aria-colindex` is the
+- **The order of the markup is not the order on the screen.** The arrow keys go by the
+  screen everywhere. The Tab key goes through the row of filters, and there Chrome is told to
+  follow the screen (`reading-flow`). Other browsers may follow the config's order.
+  `aria-colindex` is the
   place in the config, for headings and cells alike.
 - **A group's label** has the room up to the first column with aggregates. If that is the
   first column itself, its aggregates are beside the label. Both places have them, and the
@@ -855,7 +856,7 @@ The menus are for the keyboard and for touch, where a drag scrolls. They work fo
   brackets on two corners, glowing headings for sorted columns, and rows that fade in.
   While a query runs, a light runs along the header and another sweeps down the
   grid. Both wait 150 ms, so that a quick query does not flash. It uses the palette of
-  the pages in `examples/web`. The glowing active cell comes with that, in phase 5b.
+  the pages in `examples/web`. So does the glow of the active cell.
 - **Paper** is a plain light theme. It proves that theming works, and is a sensible
   start for a business app. It has no glow, corners or sweep.
 - The text colors of both have a contrast of at least 4.5 to 1 with the backgrounds of
@@ -879,17 +880,38 @@ The menus are for the keyboard and for touch, where a drag scrolls. They work fo
 
 ## Accessibility and keys
 
-`role="grid"`, with `aria-rowcount`, `aria-colcount`, `aria-sort`, and one tab
-stop. So far there are `aria-colcount`, `aria-colindex` and `aria-sort`, and headings and filters are
-ordinary controls that Tab reaches one by one. The rest comes in phase 5b, except for
-selecting rows, which comes in phase 6.
+`role="grid"`, or `treegrid` if it can have groups, with `aria-rowcount`, `aria-rowindex`,
+`aria-colcount`, `aria-colindex` and `aria-sort`. The rows of the headings count too. Groups,
+and the rows in them, have no number, and the count is then -1, for unknown.
 
 | Key | Action |
 | --- | --- |
-| Arrows, Home, End | Move the active cell |
-| Page Up, Page Down | Previous or next page, keeping the column |
-| Enter on a header or group | Sort, or open and close |
-| Space on a row | Select |
+| Arrows | Move the active cell |
+| Home, End | First or last cell of the row. With Control, of the grid |
+| Page Up, Page Down | Previous or next page, of the innermost open group that has several, or else of the grid |
+| Enter on a heading | Sort. With Shift, sort by several columns |
+| Enter on a group's row | Open or close it, from any of its cells |
+| Enter on a filter | Go into it |
+| Tab | The other controls of the cell, such as the menu of a heading, or of the row of filters. Then out of the grid |
+| Escape | Back to the cell |
+| Space on a row | Select, in phase 6 |
+
+- **The rows and headings are one tab stop**: the active cell. The controls in all other
+  cells have a `tabindex` of -1, also those that the host draws. The bar for groups and the
+  footer have ordinary controls.
+- **The focus is on a cell, or on its first control if that is a button or a link.** So
+  Enter and Space do what they do on any button, and a screen reader reads it as one.
+- **A field keeps its keys.** Arrows and the rest move the active cell from everywhere but a
+  text field or a list.
+- **The active cell stays when rows are replaced**: at the same place in its list of rows, or
+  at the first row after Page Up or Page Down. If its group closes, it goes to the group's
+  row, and if there are no rows, to the headings. The focus goes with it only if it was there.
+- **A group's row has fewer cells.** The bthread remembers the column that the user came
+  from, for the next row that has it.
+- A button names its key in `aria-keyshortcuts`, and the browser sends what the button would.
+  So `active-cell` knows nothing of paging. `pavlov-enter` marks where Enter leads.
+- `active-cell` decides where to go. `active-cell-events` reads the page, finds out when a
+  cell is gone with a `MutationObserver`, and moves the focus.
 
 A menu on each heading moves, resizes and hides its column, because a drag cannot be done
 from a keyboard.
@@ -1016,7 +1038,7 @@ Each ends with something that runs, with all suites passing.
       A menu on each heading does all of these too, for the keyboard and for touch.
       Links keep the order and what is hidden, but not the widths, which depend on the
       screen.
-- [ ] **5b. Keyboard.** The active cell, and the [keys](#accessibility-and-keys) that
+- [x] **5b. Keyboard.** The active cell, and the [keys](#accessibility-and-keys) that
       move it, sort, and open and close groups. The focus survives a new page of rows.
 - [ ] **5c. Connection.** The grid says when it is offline or reconnecting, and is
       `inert` until it is connected again.

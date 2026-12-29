@@ -60,3 +60,28 @@
   (is (= [[:count 1 {}] [:total nil]]
          (events-after [(page-query {})
                         {:type :data-grid/query-failed :purpose :count :request/id 1}]))))
+
+(defn- row-count-after
+  "What screen readers hear as the number of rows."
+  [answer]
+  (let [!ops (atom [])
+        program (bp/make-program!
+                 ((:bthreads counting/feature) :g {:count :exact :header-row-count 2})
+                 {:subscribers
+                  {:ops (fn [{:keys [type event]} _program]
+                          (when (= :pavlov.web.server/send-event type)
+                            (swap! !ops into (:ops event))))}})]
+    (doseq [event [(page-query {}) answer]]
+      (bp/submit-event! program (merge {:grid/id :g} event)))
+    @(bp/stop! program)
+    (last (keep (fn [{[attribute value] :args}]
+                  (when (= "aria-rowcount" attribute) value))
+                @!ops))))
+
+(deftest screen-readers-hear-the-number-of-rows
+  (testing "with those of the headings"
+    (is (= "11" (row-count-after (answer 1 9)))))
+  (testing "but not that of groups, or one that is unknown"
+    (is (= "-1" (row-count-after (assoc (answer 1 9) :group-by :region))))
+    (is (= "-1" (row-count-after {:type :data-grid/query-failed
+                                  :purpose :count :request/id 1})))))

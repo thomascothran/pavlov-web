@@ -11,7 +11,7 @@
 (defn- cell-html
   "The HTML in each cell, for each row."
   [browser grid-id]
-  (for [row (rest (str/split (browser/body browser grid-id) #"<div class=\"data-grid__row\" role=\"row\">"))]
+  (for [row (rest (str/split (browser/body browser grid-id) #"<div class=\"data-grid__row\"[^>]*>"))]
     (mapv second (re-seq #"role=\"gridcell\"[^>]*>(.*?)</div>" row))))
 
 (defn- shown

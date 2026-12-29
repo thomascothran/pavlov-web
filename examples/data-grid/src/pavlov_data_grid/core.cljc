@@ -53,7 +53,7 @@
 (defn- make-page-bthread
   "Show the answer to one query. The next query ends it, so an answer that comes
   late finds nobody waiting."
-  [grid-id request-id rows->html]
+  [grid-id request-id parts rows->html]
   (let [query {:grid/id grid-id :purpose :rows}
         this-query (assoc query :request/id request-id)]
     (b/scenario
@@ -68,6 +68,7 @@
                              [(view/set-property grid-id "data-grid__body"
                                                  "innerHTML"
                                                  (rows->html {:address [request-id]
+                                                              :parts parts
                                                               :rows rows
                                                               :group-by group-by}))
                               (view/set-property grid-id "data-grid__table"
@@ -91,10 +92,10 @@
                                                           :purpose :rows}}}]
     (b/scenario
      [waiting
-      (fn [{{request-id :request/id} :event}]
+      (fn [{{request-id :request/id parts :parts} :event}]
         {:bid (assoc waiting
                      :bthreads {[grid-id :page request-id]
-                                (make-page-bthread grid-id request-id rows->html)})
+                                (make-page-bthread grid-id request-id parts rows->html)})
          :next-step :current})])))
 
 (def ^:private failure-text
@@ -134,8 +135,9 @@
 (defn make-bthreads
   "Return `{name bthread}` for one grid. `rows->html` draws the rows. It takes a map
   with the `:rows`, their `:address`, which is a vector with the number of the query, and
-  `:group-by`, the column whose groups they are, if they are groups. A feature that draws
-  another page than the first can add its `:offset`."
+  `:group-by`, the column whose groups they are, if they are groups. The page itself has the
+  `:parts` of its query. A feature that draws another page than the first can add its
+  `:offset`."
   [grid-id rows->html]
   {:query (make-query-bthread grid-id)
    :rows (make-rows-bthread grid-id rows->html)

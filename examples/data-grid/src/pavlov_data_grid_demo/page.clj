@@ -160,7 +160,8 @@
        [:p "A million made-up rows in DuckDB. Click a heading to sort, and Shift-click"
         " to sort by several. Group by region and status, and open a group to see what"
         " is in it, or focus on it. Drag a heading to move its column, or its edge to resize"
-        " it. Click a region to see its critical nodes. The address keeps the view, so you"
+        " it. Click a region to see its critical nodes. The arrow keys move from cell to cell,"
+        " Enter uses one, and Page Down shows more. The address keeps the view, so you"
         " can share it."]]
       [:div {:class "themes" :role "group" :aria-label "Theme"}
        (theme-button "cyber" "Cyber")

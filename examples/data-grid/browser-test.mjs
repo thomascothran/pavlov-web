@@ -686,6 +686,179 @@ test("columns move, hide and change width without new rows", () =>
     await untilWidth("packets", (width) => width !== widths[packets] + 30);
   }));
 
+test("the keyboard goes from cell to cell, and stays in the grid when rows change", () =>
+  withPage(async (page) => {
+    const grid = '[data-grid-id="telemetry"] ';
+    // Where the focus is: the row and column of its cell, and the kind of element.
+    const place = () =>
+      page.evaluate(() => {
+        const element = document.activeElement;
+        const cell = element.closest('[role="gridcell"], [role="columnheader"]');
+        const row = cell?.closest('[role="row"]').getAttribute("aria-rowindex");
+        return `${row} ${cell?.getAttribute("aria-colindex")} ${element.localName}`;
+      });
+    const until = async (expected) => {
+      let now;
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        now = await place();
+        if (now === expected) return;
+        await sleep(25);
+      }
+      assert.equal(now, expected);
+    };
+    const press = async (key, expected) => {
+      await page.keyboard.press(key);
+      await until(expected);
+    };
+    const nodes = rowReader(page, "telemetry");
+    await nodes.until((rows) => rows[0]?.[0] === "SYNTH-0000001");
+    await page.waitForSelector(`${grid}[aria-rowcount="1000002"]`);
+
+    // The Tab key stops at one cell and its controls, and then goes on to the footer.
+    await page.focus(`${grid}.data-grid__add-group`);
+    await press("Tab", "1 1 button");
+    await press("Tab", "1 1 button");
+    await page.keyboard.press("Tab");
+    assert.ok(await page.$(`${grid}.data-grid__footer :focus`));
+    await page.keyboard.down("Shift");
+    await press("Tab", "1 1 button");
+    await press("Tab", "1 1 button");
+    await page.keyboard.up("Shift");
+
+    // The heading sorts, and the keyboard stays there.
+    await press("ArrowRight", "1 2 button");
+    await press("ArrowRight", "1 3 button");
+    await press("ArrowRight", "1 4 button");
+    await page.keyboard.press("Enter");
+    await nodes.until((rows) => rows[0][3] === "2.0");
+    assert.equal(await place(), "1 4 button");
+
+    // The filters are a form. Enter leads into it, and Escape back to the cells.
+    await press("ArrowDown", "2 4 div");
+    await press("Enter", "2 4 input");
+    await page.keyboard.type("126");
+    await nodes.until((rows) => rows.length > 0 && rows.every((row) => Number(row[3]) > 126));
+    await press("ArrowLeft", "2 4 input");
+    await press("Tab", "2 4 button");
+    await press("Tab", "2 5 select");
+    await press("Escape", "2 5 div");
+    await press("ArrowDown", "3 5 div");
+    await press("End", "3 6 div");
+    await press("Home", "3 1 div");
+    await press("ArrowRight", "3 2 button");
+
+    // Another page has other rows. The numbers of the rows go on.
+    await press("ArrowDown", "4 2 button");
+    await press("PageDown", "53 2 button");
+    await press("ArrowDown", "54 2 button");
+    await press("PageUp", "3 2 button");
+    await press("End", "3 6 div");
+    // The active cell is in view, and not behind the headings.
+    await page.keyboard.down("Control");
+    await press("End", "52 6 div");
+    await page.keyboard.up("Control");
+    for (let row = 51; row > 30; row -= 1) await press("ArrowUp", `${row} 6 div`);
+    assert.ok(
+      await page.evaluate((grid) => {
+        const cell = document.activeElement.getBoundingClientRect();
+        const header = document.querySelector(`${grid}.data-grid__header`);
+        const table = document.querySelector(`${grid}.data-grid__table`);
+        return (
+          table.scrollTop > 0 &&
+          cell.top >= header.getBoundingClientRect().bottom - 1 &&
+          cell.bottom <= table.getBoundingClientRect().bottom + 1
+        );
+      }, grid),
+    );
+
+    // The same rows again keep the place.
+    await page.evaluate(() => window.appSockets[0].close());
+    await page.waitForFunction(() => document.activeElement === document.body);
+    await until("31 6 div");
+    // The focus does not come back to someone who has left.
+    await page.focus(`${grid}.data-grid__next-page`);
+    await page.click(`${grid}.data-grid__next-page`);
+    await page.waitForSelector(`${grid}.data-grid__body [aria-rowindex="53"]`);
+    assert.ok(await page.$(`${grid}.data-grid__next-page:focus`));
+    // But the grid still has its one stop, in the new rows.
+    await page.waitForSelector(`${grid}[aria-rowindex="81"] > [aria-colindex="6"][tabindex="0"]`);
+    assert.equal(
+      await page.$$eval(`${grid}.data-grid__table [tabindex="0"]`, (stops) => stops.length),
+      1,
+    );
+
+    // Nor to someone who has clicked beside the grid.
+    await page.click(`${grid}[aria-rowindex="54"] > [aria-colindex="4"]`);
+    await until("54 4 div");
+    await page.click("h1");
+    await page.evaluate(() => (location.hash = "#telemetry.page=3"));
+    await page.waitForSelector(`${grid}.data-grid__body [aria-rowindex="104"]`);
+    await sleep(100);
+    assert.equal(await place(), "undefined undefined body");
+
+    // Without rows, the headings have it.
+    await page.focus(`${grid}[aria-rowindex="104"] > [aria-colindex="4"]`);
+    await page.evaluate(() => (location.hash = "#telemetry.filter.node.contains=nothing"));
+    await until("1 4 button");
+  }));
+
+test("the keyboard opens groups, and goes through what is in them", () =>
+  withPage(async (page) => {
+    const grid = '[data-grid-id="telemetry"] ';
+    const focused = (selector) =>
+      page.waitForFunction(
+        (selector) => document.activeElement.matches(selector),
+        { timeout: 10_000 },
+        grid + selector,
+      );
+    const press = async (key, selector) => {
+      await page.keyboard.press(key);
+      await focused(selector);
+    };
+    const label = ".data-grid__body > .data-grid__group-row:first-child .data-grid__group-toggle";
+    const row = (n) => `.data-grid__group-body > .data-grid__row:nth-child(${n}) `;
+    await page.waitForSelector(grid + label);
+    await page.focus(grid + label);
+    // It goes on to the aggregates, and to the button beside the label with Tab.
+    await press("ArrowRight", '.data-grid__group-row > .data-grid__cell[data-column="latency"]');
+    await press("Home", label);
+    await press("Tab", ".data-grid__group-focus");
+    await press("Escape", label);
+    await press("ArrowRight", '.data-grid__group-row > .data-grid__cell[data-column="latency"]');
+    await press("ArrowRight", '.data-grid__group-row > .data-grid__cell[data-column="packets"]');
+
+    // Enter opens the group from any cell of its row.
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(grid + row(1));
+    await press("ArrowDown", `${row(1)}> [aria-colindex="5"]`);
+    await press("ArrowDown", `${row(2)}> [aria-colindex="5"]`);
+    // The group has no cell in the column of the status. The way back leads there.
+    await press("ArrowUp", `${row(1)}> [aria-colindex="5"]`);
+    for (const column of [4, 3]) {
+      await press("ArrowLeft", `${row(1)}> [aria-colindex="${column}"]`);
+    }
+    await press("ArrowUp", label);
+    await press("ArrowDown", `${row(1)}> [aria-colindex="3"]`);
+    for (const column of [4, 5]) {
+      await press("ArrowRight", `${row(1)}> [aria-colindex="${column}"]`);
+    }
+    await press("ArrowDown", `${row(2)}> [aria-colindex="5"]`);
+    const cell = `${grid}${row(1)}> :first-child`;
+    const before = await page.$eval(cell, (e) => e.textContent);
+
+    // The keys for pages are those of the group.
+    await press("PageDown", `${row(1)}> [aria-colindex="5"]`);
+    assert.notEqual(await page.$eval(cell, (e) => e.textContent), before);
+    assert.match(
+      await page.$eval(`${grid}.data-grid__group-status:not(:empty)`, (e) => e.textContent),
+      /^51–100 of /,
+    );
+    // When the group closes, its own row has the active cell.
+    await press("ArrowDown", `${row(2)}> [aria-colindex="5"]`);
+    await page.$eval(grid + label, (toggle) => toggle.click());
+    await focused('.data-grid__body > .data-grid__group-row:first-child > [data-column="packets"]');
+  }, "#telemetry.group=region"));
+
 test("a grid without rows says so, and can be cleared", () =>
   withPage(async (page) => {
     const grid = '[data-grid-id="telemetry"] ';

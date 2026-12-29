@@ -9,9 +9,18 @@
 (def ^:private config-entries
   {:grid [[:count {:optional true :default :exact} [:enum :exact :none]]]})
 
-(defn- show-text
+(defn- text-op
   [grid-id text]
-  (view/send-ops [(view/set-property grid-id "data-grid__total" "textContent" text)]))
+  (view/set-property grid-id "data-grid__total" "textContent" text))
+
+(defn- row-count-op
+  "Tell screen readers how many rows there are, with those of the headings. Groups and what
+  is in them have no number that they could count to."
+  [grid-id {:keys [header-row-count]} {:keys [total group-by]}]
+  (view/set-attribute grid-id "data-grid__table" "aria-rowcount"
+                      (if (and total (not group-by))
+                        (+ header-row-count total)
+                        -1)))
 
 (defn- total-text
   [{:keys [total group-by]}]
@@ -24,12 +33,12 @@
 (defn- make-count-bthread
   "Count the rows that `parts` give, and announce the total. It is nil if the
   query fails. The next count ends this one."
-  [grid-id request-id parts]
+  [grid-id config request-id parts]
   (let [query {:grid/id grid-id :purpose :count}
         this-query (assoc query :request/id request-id)]
     (b/scenario
      [{:request #{(assoc this-query :type :data-grid/query-requested :parts parts)}}
-      {:request #{(show-text grid-id "Counting")}}
+      {:request #{(view/send-ops [(text-op grid-id "Counting")])}}
       {:wait-where {:data-grid/count-loaded this-query
                     :data-grid/query-failed this-query}}
       (fn [{answer :event}]
@@ -38,7 +47,9 @@
                            :total (:total answer)}}}
          :state answer})
       (fn [{answer :state}]
-        {:bid {:request #{(show-text grid-id (total-text answer))}}})]
+        {:bid {:request #{(view/send-ops
+                           [(text-op grid-id (total-text answer))
+                            (row-count-op grid-id config answer)])}}})]
      {:until-where {:data-grid/query-requested
                     (assoc query :request/id (inc request-id))}})))
 
@@ -46,7 +57,7 @@
   "Count the rows for the first query, and for the next query after each change
   in which rows match, or a restored view. The query has the parts to count with, so this needs to
   know nothing of other features."
-  [grid-id]
+  [grid-id config]
   (b/step
    (fn [state event]
      (let [{:keys [stale? request-id] :as state}
@@ -65,13 +76,13 @@
          [{:stale? false :request-id (inc request-id)}
           (assoc waiting :bthreads
                  {[grid-id :count request-id]
-                  (make-count-bthread grid-id request-id (:parts event))})]
+                  (make-count-bthread grid-id config request-id (:parts event))})]
          [state waiting])))))
 
 (defn- make-bthreads
   [grid-id config]
   (when (= :exact (:count config))
-    {:counting (make-counting-bthread grid-id)}))
+    {:counting (make-counting-bthread grid-id config)}))
 
 (defn- controls
   [_grid-id _config]

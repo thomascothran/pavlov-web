@@ -41,13 +41,15 @@
         features))
 
 (defn- make-bthreads
-  "The bthreads of one grid, with the grid's ID in their names. Features find two
-  functions in the config that they get: `:rows->html` draws rows, and `:group-label`
-  takes a column's ID and a value, and returns the text of its group."
+  "The bthreads of one grid, with the grid's ID in their names. Features find
+  more in the config that they get: `:rows->html` draws rows, `:group-label` takes a
+  column's ID and a value, and returns the text of its group, and `:header-row-count` is
+  the number of rows above those of the page."
   [grid-id {:keys [config features] :as grid}]
   (let [rows->html (html/make-rows->html grid-id grid)
         config (assoc config
                       :rows->html rows->html
+                      :header-row-count (html/header-row-count grid-id grid)
                       :group-label (cells/make-group-label config))]
     (into {}
           (for [bthreads (cons (core/make-bthreads grid-id rows->html)

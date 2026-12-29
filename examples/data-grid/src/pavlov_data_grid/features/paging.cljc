@@ -178,15 +178,16 @@
 (defn- controls
   "Hiccup for the pager. `pager-ops` fills it in."
   [grid-id config]
-  (let [button (fn [class label text]
+  (let [button (fn [class label text & [shortcut]]
                  [:button {:type "button"
+                           :aria-keyshortcuts shortcut
                            :class ["data-grid__button" class]
                            :aria-disabled "true"
                            :aria-label label}
                   text])]
     [:nav {:class "data-grid__pager" :aria-label "Pages"}
      (button "data-grid__first-page" "First page" "«")
-     (button "data-grid__previous-page" "Previous page" "‹")
+     (button "data-grid__previous-page" "Previous page" "‹" "PageUp")
      [:label "Page "
       [:input {:class "data-grid__page-number"
                :type "number"
@@ -197,7 +198,7 @@
                :pavlov-send (view/message {:type :data-grid/page-requested
                                            :grid/id grid-id})}]]
      [:span {:class "data-grid__page-count"}]
-     (button "data-grid__next-page" "Next page" "›")
+     (button "data-grid__next-page" "Next page" "›" "PageDown")
      (button "data-grid__last-page" "Last page" "»")
      [:label "Rows "
       [:select {:class "data-grid__page-size"
@@ -207,6 +208,11 @@
                                             :grid/id grid-id})}
        (for [size (page-sizes config)]
          [:option {:value size :selected (= size (:page-size config))} size])]]]))
+
+(defn- rows-before
+  "How many rows there are on the pages before the one that is shown."
+  [{{:keys [number size]} :page}]
+  (* (dec number) size))
 
 (defn- limit-to-page
   [query {:keys [number size]} _config]
@@ -218,4 +224,5 @@
    :client-events client-events
    :bthreads make-bthreads
    :sql {:page limit-to-page}
+   :rows-before rows-before
    :controls controls})

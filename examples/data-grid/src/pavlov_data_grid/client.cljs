@@ -1,7 +1,9 @@
 (ns pavlov-data-grid.client
   "The browser's side of a page of grids. Compiled with Squint, which has no
   keywords: they are strings here, and in the events sent to the server."
-  (:require [pavlov-data-grid.client.address :as address]
+  (:require [pavlov-data-grid.client.active-cell :as active-cell]
+            [pavlov-data-grid.client.active-cell-events :as active-cell-events]
+            [pavlov-data-grid.client.address :as address]
             [pavlov-data-grid.client.drag-column :as drag-column]
             [pavlov-data-grid.client.drag-events :as drag-events]
             [pavlov-data-grid.client.forward-events :as forward-events]
@@ -56,11 +58,13 @@
         (websocket-connection/make-browser-websocket-connection!
          {:ws-path ws-path
           :submit! submit!
-          :heartbeat-interval-ms 20000})]
+          :heartbeat-interval-ms 20000})
+        cells (active-cell-events/make-cells submit!)]
     (reset! !program
             (bp/make-program!
              (cond->
-              {:dom-op (dom/make-dom-op-bthread #(.querySelectorAll js/document %))
+              {:active-cell (active-cell/make-active-cell-bthread)
+               :dom-op (dom/make-dom-op-bthread #(.querySelectorAll js/document %))
                :dom-event-redirect (dom/make-dom-event-redirect-bthread)
                :drag-column (drag-column/make-drag-column-bthread)
                :forward-events (forward-events/make-forward-events-bthread)
@@ -69,11 +73,13 @@
                :server-events (make-server-events-bthread)
                :server-bridge bridge-bthread}
                address? (assoc :address (address/make-address-bthread grid-ids views)))
-             {:subscribers {:address replace-address!}}))
+             {:subscribers {:active-cell (:move! cells)
+                            :address replace-address!}}))
     (start!)
     (let [detach! (dom/attach-dom-events!
                    {:submit! submit!
                     :translators {"click" translate-click}})
+          detach-cells! ((:attach! cells))
           detach-drag! (drag-events/attach! submit!)
           detach-resize! (resize-events/attach! submit!)
           ;; A link to another view of this page does not load the page again.
@@ -85,6 +91,7 @@
       (fn []
         (.removeEventListener js/window "hashchange" open-address!)
         (detach!)
+        (detach-cells!)
         (detach-drag!)
         (detach-resize!)
         (cleanup!)))))
