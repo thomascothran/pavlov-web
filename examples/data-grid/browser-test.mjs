@@ -445,6 +445,97 @@ test("a group in focus is the whole grid, and a link leads there", async () => {
   }, hash);
 });
 
+test("a heading is dragged to the group bar, and chips change places", () =>
+  withPage(async (page) => {
+    const grid = '[data-grid-id="telemetry"] ';
+    const bar = `${grid}.data-grid__group-bar`;
+    const heading = (name, id = "telemetry") =>
+      `[data-grid-id="${id}"] .data-grid__heading[data-column="${name}"]`;
+    const chip = (place) => `${grid}.data-grid__group-chip[data-place="${place}"]`;
+    const center = async (selector) => {
+      const box = await (await page.$(selector)).boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2, box];
+    };
+    // Leaves the button down.
+    const drag = async (from, x, y) => {
+      const [startX, startY] = await center(from);
+      await page.mouse.move(startX, startY);
+      await page.mouse.down();
+      await page.mouse.move(x, y, { steps: 5 });
+    };
+    const chips = () =>
+      page.$$eval(`${grid}.data-grid__group-chip:not([hidden])`, (chips) =>
+        chips.map((chip) => chip.textContent),
+      );
+    const untilChips = async (expected) => {
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        if (JSON.stringify(await chips()) === JSON.stringify(expected)) return;
+        await sleep(50);
+      }
+      assert.deepEqual(await chips(), expected);
+    };
+    const untilDrop = (expected) =>
+      page.waitForFunction(
+        (bar, expected) => document.querySelector(bar).dataset.drop === expected,
+        {},
+        bar,
+        expected ?? undefined,
+      );
+    const sorted = () => page.$$eval(`${grid}[aria-sort]`, (all) =>
+      all.filter((e) => e.getAttribute("aria-sort") !== "none").map((e) => e.dataset.column));
+
+    await page.waitForSelector(rows("telemetry"));
+    const orderAtFirst = await sorted();
+    const [barX, barY, barBox] = await center(bar);
+
+    await drag(heading("region"), barX, barY + 200);
+    await untilDrop("ready");
+    assert.ok(await page.$(`${grid}.data-grid__ghost:not([hidden])`));
+    await page.mouse.move(barX, barY);
+    await untilDrop("over");
+    await page.mouse.up();
+    await untilChips(["Region"]);
+    await untilDrop(undefined);
+    assert.equal(await page.$(`${grid}.data-grid__ghost:not([hidden])`), null);
+
+    // To the left of a chip.
+    await drag(heading("status"), barBox.x + 5, barY);
+    await page.mouse.up();
+    await untilChips(["Status", "Region"]);
+    await page.waitForSelector(`${grid}.data-grid__group-row`);
+
+    // A chip dropped on itself has not been clicked, which would remove it.
+    const [, , last] = await center(chip(1));
+    await drag(chip(0), last.x + last.width - 2, barY);
+    await page.mouse.up();
+    await untilChips(["Region", "Status"]);
+    const [itself] = await center(chip(0));
+    await drag(chip(0), itself + 8, barY);
+    await page.mouse.up();
+    await sleep(300);
+    assert.deepEqual(await chips(), ["Region", "Status"]);
+
+    // Escape ends a drag, and the release on the heading does not sort.
+    const [sortX, sortY] = await center(heading("latency"));
+    await drag(heading("latency"), sortX + 20, sortY);
+    await page.mouse.up();
+    await drag(heading("region"), barX, barY);
+    await page.keyboard.press("Escape");
+    await untilDrop(undefined);
+    const [regionX, regionY] = await center(heading("region"));
+    await page.mouse.move(regionX, regionY);
+    await page.mouse.up();
+    await sleep(300);
+    assert.deepEqual(await chips(), ["Region", "Status"]);
+    assert.deepEqual((await sorted()).filter((id) => id !== "latency"), orderAtFirst);
+
+    // A click still does what it did.
+    await page.click(chip(0));
+    await untilChips(["Status"]);
+    await page.click(`${heading("region")} button`);
+    await page.waitForSelector(`${heading("region")}[aria-sort="ascending"]`);
+  }));
+
 test("a grid without rows says so, and can be cleared", () =>
   withPage(async (page) => {
     const grid = '[data-grid-id="telemetry"] ';

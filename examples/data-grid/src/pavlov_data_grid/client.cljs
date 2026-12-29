@@ -2,6 +2,8 @@
   "The browser's side of a page of grids. Compiled with Squint, which has no
   keywords: they are strings here, and in the events sent to the server."
   (:require [pavlov-data-grid.client.address :as address]
+            [pavlov-data-grid.client.drag-column :as drag-column]
+            [pavlov-data-grid.client.drag-events :as drag-events]
             [pavlov-data-grid.client.forward-events :as forward-events]
             [pavlov-data-grid.client.resume :as resume]
             [pavlov-data-grid.client.translate-click :refer [translate-click]]
@@ -58,6 +60,7 @@
              (cond->
               {:dom-op (dom/make-dom-op-bthread #(.querySelectorAll js/document %))
                :dom-event-redirect (dom/make-dom-event-redirect-bthread)
+               :drag-column (drag-column/make-drag-column-bthread)
                :forward-events (forward-events/make-forward-events-bthread)
                :resume (resume/make-resume-bthread grid-ids views)
                :server-events (make-server-events-bthread)
@@ -68,6 +71,7 @@
     (let [detach! (dom/attach-dom-events!
                    {:submit! submit!
                     :translators {"click" translate-click}})
+          detach-drag! (drag-events/attach! submit!)
           ;; A link to another view of this page does not load the page again.
           open-address! (fn []
                           (submit! {:type :data-grid.client/address-opened
@@ -77,4 +81,5 @@
       (fn []
         (.removeEventListener js/window "hashchange" open-address!)
         (detach!)
+        (detach-drag!)
         (cleanup!)))))

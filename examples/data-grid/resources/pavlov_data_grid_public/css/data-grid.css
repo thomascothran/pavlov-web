@@ -686,6 +686,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.375rem;
+    /* All of the toolbar around it is also a place to drop a heading. */
+    position: relative;
+    margin: -0.5rem -0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: inherit;
   }
 
   /* All columns are in the way to the group in focus. */
@@ -702,6 +707,99 @@
     font-weight: 600;
     letter-spacing: var(--dg-heading-spacing);
     text-transform: var(--dg-heading-case);
+  }
+
+  .data-grid__group-hint {
+    color: var(--dg-text-dim);
+    font-size: 0.923em;
+  }
+
+  /* There are groups, or a drag scrolls. */
+  .data-grid__group-chip:not([hidden]) ~ .data-grid__group-hint {
+    display: none;
+  }
+
+  @media (hover: none) {
+    .data-grid__group-hint {
+      display: none;
+    }
+  }
+
+  /* Dragging */
+
+  .data-grid__heading[pavlov-drag] {
+    user-select: none;
+  }
+
+  .data-grid__heading[pavlov-drag]:not(:has(button)) {
+    cursor: grab;
+  }
+
+  :root[data-grid-dragging] * {
+    cursor: grabbing !important;
+    user-select: none;
+  }
+
+  .data-grid [data-dragged] {
+    opacity: 0.45;
+  }
+
+  /* A place that takes what is dragged, and then the one that it is over */
+  .data-grid [data-drop] {
+    outline: 1px dashed color-mix(in srgb, var(--dg-accent) 60%, transparent);
+    outline-offset: -4px;
+    background: color-mix(in srgb, var(--dg-accent) 5%, transparent);
+    transition:
+      background 120ms,
+      box-shadow 120ms;
+  }
+
+  .data-grid [data-drop="over"] {
+    outline: 1px solid var(--dg-accent);
+    background: var(--dg-accent-soft);
+    box-shadow: inset 0 0 1.5rem var(--dg-light);
+  }
+
+  /* Where it will be */
+  .data-grid [data-drop="over"][style*="--dg-drop-x"]::after {
+    position: absolute;
+    top: var(--dg-drop-y);
+    left: calc(var(--dg-drop-x) - 1px);
+    width: 3px;
+    height: var(--dg-drop-height);
+    border-radius: 2px;
+    background: var(--dg-accent);
+    box-shadow: 0 0 0.625rem var(--dg-accent);
+    content: "";
+    pointer-events: none;
+  }
+
+  .data-grid__ghost {
+    position: fixed;
+    z-index: 10;
+    top: 0.75rem;
+    left: 0.75rem;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--dg-line-strong);
+    border-radius: var(--dg-radius-control);
+    background: var(--dg-bg-raised);
+    box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.3);
+    color: var(--dg-text-dim);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  .data-grid__ghost[hidden] {
+    display: none;
+  }
+
+  /* It can be dropped here. */
+  .data-grid:has([data-drop="over"]) .data-grid__ghost {
+    border-color: var(--dg-accent);
+    color: var(--dg-accent);
+    box-shadow:
+      0 0 1.25rem var(--dg-light),
+      0 0.5rem 1.5rem rgb(0 0 0 / 0.3);
   }
 
   /* The way to the group in focus, and back */

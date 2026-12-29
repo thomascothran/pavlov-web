@@ -93,9 +93,10 @@
   [grid-id {:keys [config features]}]
   [:div {:class "data-grid__row" :role "row"}
    (for [{:keys [id label] :as column} (:columns config)]
-     [:div {:class (into ["data-grid__heading"] (column-classes column))
-            :data-column (name id)
-            :role "columnheader"}
+     [:div (into {:class (into ["data-grid__heading"] (column-classes column))
+                  :data-column (name id)
+                  :role "columnheader"}
+                 (keep #(% column) (keep :heading-attributes features)))
       (reduce (fn [label heading] (heading grid-id column label))
               label
               (keep :heading features))])])
@@ -158,4 +159,6 @@
       (notice grid-id grid)]
      [:footer {:class "data-grid__footer"}
       (for [controls (keep :controls features)]
-        (controls grid-id config))]]))
+        (controls grid-id config))]
+     ;; What follows the pointer during a drag.
+     [:div {:class "data-grid__ghost" :aria-hidden "true" :hidden true}]]))

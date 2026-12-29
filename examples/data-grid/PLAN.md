@@ -1,6 +1,6 @@
 # Data Grid Plan
 
-Status: phases 0 to 4b are done, and phase 4c is next. See [Phases](#phases).
+Status: phases 0 to 4c are done, and phase 5 is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
 `resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `grouping` and
@@ -243,6 +243,7 @@ On the server a feature is a plain map, and a grid is a vector of them:
    :bthreads      make-bthreads      ; grid ID, config -> {name bthread}
    :sql           {:sort add-order}  ; part -> (fn [query value config])
    :heading       heading            ; grid ID, column, label -> Hiccup for the label
+   :heading-attributes heading-attributes ; column -> attributes of the whole heading
    :header-cell   header-cell        ; grid ID, column -> Hiccup for a row below the labels
    :controls      controls           ; grid ID, config -> Hiccup for the footer
    :toolbar       toolbar            ; the same, for above the headings
@@ -372,7 +373,7 @@ this too.
 | `pavlov_data_grid/export.clj` | CSV streaming |
 | `pavlov_data_grid/connection.clj` | One bprogram per WebSocket, so one per page. Knows nothing of grids |
 | `pavlov_data_grid/client.cljs` | Starts the browser bprogram and its connection |
-| `pavlov_data_grid/client/*.cljc` | One file for each browser bthread, and `translate_click.cljc`, which adds the Shift key |
+| `pavlov_data_grid/client/` | One file for each browser bthread. Also `drag_events.cljs`, which tells `drag-column` what the pointer does, and `translate_click.cljc`, which adds the Shift key |
 | `pavlov_data_grid/client_events.clj` | Parses what browsers send, with the schemas of the features |
 | `pavlov_data_grid/routes.clj` | WebSocket and export routes |
 | `pavlov_data_grid_demo/` | Server, config, demo data, page |
@@ -389,14 +390,14 @@ and change them with DOM ops. So neither depends on Chassis.
 | Bthread | Why it cannot be on the server |
 | --- | --- |
 | `resize-column` | Must follow the pointer. Sends the width once, on release |
-| `drag-column` | Drop marker during the drag. Sends the new order on drop |
+| `drag-column` | Must follow the pointer. Sends the column and its place once, on drop |
 | `active-cell` | Arrow keys must move focus at once, and focus must survive a new page |
 | `connection-status` | The server cannot report its own absence |
 | `forward-events` | Sends the grid's events to the server, once each |
 | `resume` | Begins each connection with the last view the server confirmed |
 | `address` | Only the browser has the address bar. Keeps the confirmed view there |
 
-The last three exist. They follow the same coupling rules. Everything else is
+`drag-column` and the last three exist. They follow the same coupling rules. Everything else is
 forwarded to the server.
 
 `forward-events` has no list of events, which each new feature would have to
@@ -666,8 +667,9 @@ default.
 What the user can do, with the phase in which it comes:
 
 - **4a. Choose up to `:max-group-depth` columns** from the menu of the group bar, which
-  is above the headings. Each has a chip there that removes it. In 4c, a heading can
-  also be dragged to the bar.
+  is above the headings. Each has a chip there that removes it.
+- **4c. Drag a heading to the bar** to group by it, at the place where it is dropped.
+  Drag a chip to change the order. See [Dragging](#dragging).
 - **4a. The page then lists the groups of the first column**, each with its count and
   aggregates. Paging counts these top-level groups.
 - **4a. Open a group** to load one page of the next level, or of its rows, below it.
@@ -684,6 +686,24 @@ What the user can do, with the phase in which it comes:
   the groups.
 - **4b. Groups stay open** when the rows are sorted or filtered, if they are still on the
   page. Each open group is then a query, which is why there is a limit.
+
+### Dragging
+
+- The browser bthread `drag-column` runs the drag, because it must follow the pointer.
+  It begins after a few pixels, so a click still sorts, or removes a chip. Escape ends it.
+- It knows nothing about grouping. The markup says what can be dragged, with
+  `pavlov-drag` and `pavlov-drag-label`, and where to: `pavlov-accepts` lists the columns
+  that a place takes, and its `pavlov-send` is the event for a drop. The browser adds the
+  `:column`, and the column that it comes `:before`, if there is one. Phase 5 can use the
+  same for reordering columns.
+- The server keeps `pavlov-accepts` up to date. It leaves out a column that is in the
+  focus, and new ones when there is no room for more. The bar lights up only for what it
+  takes, and a heading cannot go to another grid.
+- A drop is one event, `grouping-placed`, for a new column and for one that moves.
+- It uses pointer events. The browser's own drag and drop does not work well for buttons
+  in Firefox, and headings and chips are buttons.
+- It is for a mouse or a pen. On a touch screen a drag scrolls, so there, and for the
+  keyboard, the menu and the chips do the same: they add at the end, and remove.
 
 ### Config
 
@@ -945,7 +965,7 @@ Each ends with something that runs, with all suites passing.
       closing groups inside each other. An open group shows its first page.
 - [x] **4b. Large groups.** A pager for each open group, the limit on open groups,
       groups that stay open when the rows are sorted, and focus.
-- [ ] **4c. Dragging** a heading to the group bar.
+- [x] **4c. Dragging** a heading to the group bar, and a chip to another place in it.
 - [ ] **5. Browser bthreads.** Column resize, reorder and hide. Active cell.
       Offline and reconnecting.
 - [ ] **6. Selection and export.** Linked grids, driven by selection.

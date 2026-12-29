@@ -137,6 +137,26 @@
   element names it in `pavlov-on-click`, `pavlov-on-change` and so on."
   ":data-grid.client/message")
 
+(defn drag-attributes
+  "Let users drag an element, which stands for a column, to where `drop-attributes` are."
+  [{:keys [id label]}]
+  {:pavlov-drag (name id)
+   :pavlov-drag-label label})
+
+(defn accepts
+  "The value of the attribute `pavlov-accepts`: the columns that can be dropped."
+  [column-ids]
+  (str/join " " (map name column-ids)))
+
+(defn drop-attributes
+  "Let users drop columns on an element. It then sends `event` with the `:column`, and the
+  one that it was dropped `:before`, or nil if it is the last. The others are the elements
+  within it that can be dragged. The element accepts nothing until its `pavlov-accepts`
+  says so."
+  [event]
+  {:pavlov-accepts ""
+   :pavlov-send (message event)})
+
 (defn button-ops
   "Make a button send `event`, or nothing if it is nil. It is then not `disabled`, because
   that would take the focus away from someone who presses it with the keyboard."

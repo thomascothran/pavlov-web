@@ -53,6 +53,28 @@
            (map first (:parts (run [(add :status) (add :status) (add :region) (add :day)
                                     (drop-column :day)])))))))
 
+(defn- put [column & [before]]
+  {:type :data-grid/grouping-placed :column column :before before})
+
+(deftest columns-are-dropped-in-a-place
+  (let [after (fn [& events] (first (peek (:parts (run events)))))]
+    (testing "new ones"
+      (is (= [:status] (after (put :status))))
+      (is (= [:status :region] (after (put :status) (put :region))))
+      (is (= [:region :status] (after (put :status) (put :region :status)))))
+    (testing "and those that were there"
+      (is (= [:region :status]
+             (after (add :status) (add :region) (put :region :status))
+             (after (add :status) (add :region) (put :status))))
+      (is (= [:status :region]
+             (after (add :status) (add :region) (put :region :region)))))
+    (testing "but no more than there is room for"
+      (is (= [:status :region] (after (add :status) (add :region) (put :day :status)))))
+    (testing "at the end, if the other column has gone"
+      (is (= [:status :region] (after (add :status) (put :region :day)))))
+    (testing "with nothing new to ask the database if nothing changed"
+      (is (= 2 (count (:parts (run [(add :status) (put :status)]))))))))
+
 (deftest a-view-is-restored-without-what-is-not-allowed
   (is (= [[[] #{} []]
           [[:day :region] #{} [["group" "day"] ["group" "region"]]]]
@@ -107,6 +129,21 @@
       (is (= [[:region] []] (after (focus [:status "down"]) (drop-column :status))))
       (is (= [[] [[:status "down"]]]
              (after (focus [:status "down"]) (drop-column :region)))))))
+
+(deftest the-bar-accepts-what-can-be-dropped
+  (let [accepted (fn [& events]
+                   (get-in (run (into [{:type :pavlov.web.server/connected}] events))
+                           [:ops ["group-bar" "pavlov-accepts"]]))]
+    (is (= "region status day" (accepted) (accepted (add :day))))
+    (testing "only a new order when there is no room"
+      (is (= "day region" (accepted (add :day) (add :region)))))
+    (testing "not a column in focus, which stays first"
+      (is (= "region day" (accepted (add :status) (focus [:status "down"]))))
+      (is (= [[:status :region] []]
+             (let [{:keys [parts focuses]}
+                   (run [(add :status) (focus [:status "down"]) (put :status) (put :region)
+                         (put :status :region) (leave 0)])]
+               [(first (peek parts)) (peek focuses)]))))))
 
 (deftest a-focus-in-a-link
   (let [column-of-type (fn [type] {:id :region :label "Region" :type type :group? true})

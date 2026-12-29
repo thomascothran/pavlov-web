@@ -294,6 +294,28 @@
                       (Thread/sleep 150)
                       (is (= before (count @(:!payloads browser)))))))))))))))
 
+(deftest a-column-dropped-on-the-bar
+  (databases/with-each
+    (fn [datasource]
+      (browser/with-page {:all (make-grid datasource)}
+        (fn [browser]
+          (browser/wait-until-loaded browser :all)
+          (let [drop! (fn [column before]
+                        ;; Strings, because the browser has no keywords.
+                        (browser/send! browser
+                                       {:type "data-grid.client/message"
+                                        :event (pr-str {:type :data-grid/grouping-placed
+                                                         :grid/id :all})
+                                        :dropped {:column column :before before :type "x"}}))
+                view-after (fn [expected]
+                             (is (browser/wait-for #(= expected (browser/view browser :all)))))]
+            (drop! "region" nil)
+            (view-after [["group" "region"]])
+            (drop! "nonsense" nil)
+            (drop! "mood" "nonsense")
+            (drop! "mood" "region")
+            (view-after [["group" "mood"] ["group" "region"]])))))))
+
 (deftest groups-have-pages
   (databases/with-each
     (fn [datasource]

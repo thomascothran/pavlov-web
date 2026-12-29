@@ -46,6 +46,10 @@
   [config]
   (when-let [ids (seq (map :id (group-columns config)))]
     {:data-grid/grouping-added [[:column (into [:enum] ids)]]
+     ;; Dropped before another column, or as the last.
+     :data-grid/grouping-placed [[:column (into [:enum] ids)]
+                                 [:before {:optional true}
+                                  [:maybe (into [:enum] ids)]]]
      :data-grid/grouping-removed [[:column (into [:enum] ids)]]
      ;; How much of the focus to keep. 0 is the whole grid.
      :data-grid/focus-left [[:depth [:int {:min 0 :max 10}]]]}))
@@ -54,6 +58,19 @@
   "Leave out what comes twice, and what is too deep."
   [config ids]
   (into [] (comp (distinct) (take (max-depth config))) ids))
+
+(defn- place
+  "The state with a column before another, or as the last. It may be new. The columns in
+  focus stay as they are."
+  [{:keys [grouping focus] :as state} config {:keys [column before]}]
+  (let [[focused others] (split-at (count focus) grouping)
+        [earlier later] (split-with #(not= before %) (remove #{column} others))
+        placed (vec (concat focused earlier [column] later))]
+    (if (or (= before column)
+            (some #{column} focused)
+            (< (max-depth config) (count placed)))
+      state
+      (assoc state :grouping placed))))
 
 (defn- fitting
   "The part of a focus that the grouping has columns for."
@@ -149,6 +166,9 @@
     :data-grid/grouping-added
     (assoc state :grouping (allowed config (conj grouping (:column event))))
 
+    :data-grid/grouping-placed
+    (place state config event)
+
     :data-grid/grouping-removed
     (let [grouping (filterv #(not= (:column event) %) grouping)]
       (assoc state :grouping grouping :focus (fitting focus grouping)))
@@ -177,6 +197,7 @@
            value {:columns (subvec grouping (count focus)) :focus focus}]
        [state
         (cond-> {:wait-where {:data-grid/grouping-added {:grid/id grid-id}
+                              :data-grid/grouping-placed {:grid/id grid-id}
                               :data-grid/grouping-removed {:grid/id grid-id}
                               :data-grid/focus-requested {:grid/id grid-id}
                               :data-grid/focus-left {:grid/id grid-id}
@@ -202,6 +223,14 @@
   [config {:keys [columns focus]}]
   (< (+ (count columns) (count focus)) (max-depth config)))
 
+(defn- accepted
+  "The columns that can be dropped on the bar: new ones if there is room, and those that
+  are there, to change the order."
+  [config {:keys [columns focus] :as value}]
+  (if (room? config value)
+    (remove (into #{} (map first) focus) (map :id (group-columns config)))
+    columns))
+
 (defn- chip-ops
   "Show the columns to group by in the bar, which has a chip for each place."
   [grid-id config {:keys [columns focus] :as value}]
@@ -214,6 +243,8 @@
                     [(view/set-property grid-id class "textContent" label)
                      (view/set-attribute grid-id class "aria-label"
                                          (str "Do not group by " label))
+                     (view/set-attribute grid-id class "pavlov-drag" (name id))
+                     (view/set-attribute grid-id class "pavlov-drag-label" label)
                      (view/set-attribute grid-id class "pavlov-send"
                                          (view/message
                                           {:type :data-grid/grouping-removed
@@ -225,7 +256,9 @@
        (view/set-property grid-id (view/column-class "data-grid__group-choice" id)
                           "hidden" (contains? used id))))
    [(view/set-property grid-id "data-grid__add-group" "hidden"
-                       (not (room? config value)))]))
+                       (not (room? config value)))
+    (view/set-attribute grid-id "data-grid__group-bar" "pavlov-accepts"
+                        (view/accepts (accepted config value)))]))
 
 (defn- crumb-ops
   "Show the way to the group in focus. Its last step is where the grid is."
@@ -314,14 +347,16 @@
   [grid-id config]
   (let [menu-id (str "data-grid-" (name grid-id) "-group-menu")
         anchor (str "--" menu-id)]
-    [:div {:class "data-grid__group-bar" :role "group" :aria-label "Group by"}
+    [:div (merge {:class "data-grid__group-bar" :role "group" :aria-label "Group by"}
+                 (view/drop-attributes {:type :data-grid/grouping-placed
+                                        :grid/id grid-id}))
      [:span {:class "data-grid__group-bar-label" :aria-hidden "true"} "Group by"]
      (for [place (range (max-depth config))]
        [:button {:class "data-grid__button data-grid__group-chip"
                  :type "button"
                  :data-place place
                  :hidden true
-                 :title "Do not group by this"
+                 :title "Do not group by this. Drag it to change the order"
                  :pavlov-on-click view/message-type}])
      [:button {:class "data-grid__button data-grid__add-group"
                :type "button"
@@ -329,6 +364,7 @@
                :popovertarget menu-id
                :style (str "anchor-name: " anchor)}
       "+ Column"]
+     [:span {:class "data-grid__group-hint" :aria-hidden "true"} "or drag a heading here"]
      [:div {:class "data-grid__menu data-grid__group-menu"
             :id menu-id
             :popover "auto"
@@ -370,6 +406,11 @@
   (when (seq (group-columns config))
     (list (bar grid-id config)
           (crumbs grid-id config))))
+
+(defn- heading-attributes
+  [{:keys [group?] :as column}]
+  (when group?
+    (view/drag-attributes column)))
 
 (defn- group-order
   "The order of the groups, from that of the rows. An item is a HoneySQL expression, with
@@ -426,4 +467,5 @@
    :client-events client-events
    :bthreads make-bthreads
    :sql {:grouping apply-grouping}
-   :toolbar toolbar})
+   :toolbar toolbar
+   :heading-attributes heading-attributes})
