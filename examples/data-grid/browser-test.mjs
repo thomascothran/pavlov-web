@@ -1287,8 +1287,13 @@ test("the grids stop while offline, and say so if it lasts", () =>
     assert.deepEqual(await inert(), [false]);
 
     // Text that has not become the view yet. The box and the rows agree afterwards.
-    await page.type(from, "0000007");
-    await disconnect();
+    // Both happen at once, or a slow computer could filter the rows first.
+    await page.focus(from);
+    await page.evaluate(() => {
+      document.execCommand("insertText", false, "0000007");
+      window.connections = "closed";
+      window.appSockets.at(-1).close();
+    });
     await page.waitForFunction(
       (parts) => [...document.querySelectorAll(parts)].every((e) => e.inert),
       {},
