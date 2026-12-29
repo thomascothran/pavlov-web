@@ -786,6 +786,8 @@ test("the keyboard goes from cell to cell, and stays in the grid when rows chang
     await until("31 6 div");
     // The focus does not come back to someone who has left.
     await page.focus(`${grid}.data-grid__next-page`);
+    // It is off until the new connection knows that there are more rows.
+    await page.waitForSelector(`${grid}.data-grid__next-page:not([aria-disabled="true"])`);
     await page.click(`${grid}.data-grid__next-page`);
     await page.waitForSelector(`${grid}.data-grid__body [aria-rowindex="53"]`);
     assert.ok(await page.$(`${grid}.data-grid__next-page:focus`));
@@ -1305,6 +1307,8 @@ test("the grids stop while offline, and say so if it lasts", () =>
     // The rows are there to read, also those further down.
     assert.ok((await nodes.read()).length > 0);
     const table = await page.$(`${grid}.data-grid__table`);
+    // Fonts differ, so the table could be below the window.
+    await table.evaluate((e) => e.scrollIntoView());
     const box = await table.boundingBox();
     await page.mouse.move(box.x + 200, box.y + 200);
     await page.mouse.wheel({ deltaY: 300 });
