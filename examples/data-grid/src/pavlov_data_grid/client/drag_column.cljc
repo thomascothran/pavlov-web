@@ -46,7 +46,7 @@
 
 (defn- marker-style
   "Where the marker is within a zone, as CSS variables. There is none without items."
-  [{:keys [left top items]} index]
+  [{:keys [left top right items]} index]
   (if (empty? items)
     ""
     (let [previous (when (pos? index) (nth items (dec index)))
@@ -56,7 +56,9 @@
           x (cond
               same-line? (/ (+ (:right previous) (:left following)) 2)
               following (- (:left following) marker-gap)
-              :else (+ (:right previous) marker-gap))]
+              :else (+ (:right previous) marker-gap))
+          ;; Items can go up to the edges of the zone.
+          x (-> x (max (+ left 2)) (min (- right 2)))]
       (str "--dg-drop-x: " (- x left) "px; "
            "--dg-drop-y: " (- (:top item) top) "px; "
            "--dg-drop-height: " (- (:bottom item) (:top item)) "px"))))

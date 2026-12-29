@@ -25,7 +25,8 @@
     :sort? true :filter #{:between :> :< :=}}
    {:id :seen-at :column :seen_at :label "Last seen" :format "d MMM yyyy, HH:mm:ss"
     :aggregates [:max]
-    :sort? true :filter #{:> :< :between}}])
+    :sort? true :filter #{:> :< :between}}
+   {:id :id :label "Row" :format "#,##0" :sort? true :filter #{:between :=} :hidden? true}])
 
 (def telemetry
   {:label "Telemetry"
@@ -158,8 +159,9 @@
        [:h1 "Network telemetry"]
        [:p "A million made-up rows in DuckDB. Click a heading to sort, and Shift-click"
         " to sort by several. Group by region and status, and open a group to see what"
-        " is in it, or focus on it. Click a region to see its critical nodes. The address keeps the"
-        " view, so you can share it."]]
+        " is in it, or focus on it. Drag a heading to move its column, or its edge to resize"
+        " it. Click a region to see its critical nodes. The address keeps the view, so you"
+        " can share it."]]
       [:div {:class "themes" :role "group" :aria-label "Theme"}
        (theme-button "cyber" "Cyber")
        (theme-button "paper" "Paper")]]

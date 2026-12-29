@@ -55,8 +55,10 @@
      :count (parse-long (re-find #"^[0-9]+" (part "count")))
      :aggregates (into []
                        (map (fn [[_ aggregate]] (text aggregate)))
+                       ;; They are beside the label too, for when their column is first.
                        (re-seq #"class=\"data-grid__aggregate\">(.*?</span>[^<]*)</span>"
-                               others))}))
+                               (str/replace others #"(?s)^.*?(?=<div class=\"data-grid__cell|$)"
+                                            "")))}))
 
 (defn- group-property [browser address class member]
   (browser/property browser :all
@@ -215,7 +217,11 @@
               (is (= [["east" ["max 57"]] ["north" ["max 59"]] ["west" ["max 58"]]
                       ["No value" ["max 60"]]]
                      (map (juxt :label :aggregates)
-                          (groups (browser/body browser :all))))))))
+                          (groups (browser/body browser :all)))))
+              (testing "which are beside the label too, for when that column is first"
+                (is (= "max 57"
+                       (text (second (re-find #"first-aggregates\" data-column=\"id\">(.*?</span>[^<]*)</span>"
+                                              (browser/body browser :all))))))))))
         (testing "a type of the database's own goes by its text"
           (is (= ["tense" "calm"] (labels ["group" "mood"] ["sort" "mood.desc"]))))))))
 

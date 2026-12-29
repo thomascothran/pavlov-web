@@ -372,7 +372,7 @@
             :aria-label "Columns to group by"
             :style (str "position-anchor: " anchor)}
       (for [{:keys [id label]} (group-columns config)]
-        [:button {:class "data-grid__group-choice"
+        [:button {:class "data-grid__menu-item data-grid__group-choice"
                   :type "button"
                   :data-column (name id)
                   :popovertarget menu-id

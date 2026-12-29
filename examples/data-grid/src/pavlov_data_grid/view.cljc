@@ -8,11 +8,10 @@
   is, so that others can react without knowing the feature. It is a set of:
   - `:rows`, which rows match, or how they are grouped
   - `:order`
-  - `:columns`
   - `:page`
 
-  It is empty when a feature only announces where it starts, or takes back a view
-  that is restored.
+  It is empty when a feature only announces where it starts, takes back a view that is
+  restored, or changes nothing that a query needs, such as the order of the columns.
 
   `params` is what a link to this view has for the part: a vector of
   `[name text]`, which is empty for the default. A name may appear more than once.
@@ -156,6 +155,51 @@
   [event]
   {:pavlov-accepts ""
    :pavlov-send (message event)})
+
+(defn- track
+  "A column's width: the one that the user gave it, or a share of the room. The browser's
+  control for a date and time needs more room than others."
+  [{:keys [id type]}]
+  (str "var(--dg-width-" (name id) ", minmax(var("
+       (if (= :timestamp type) "--dg-timestamp-min-width" "--dg-column-min-width")
+       "), 1fr))"))
+
+(defn columns-style
+  "A style sheet that shows some of a grid's columns, in the order of `visible-ids`. Every
+  row has the cells of all columns, in the order of the config, so that this is all that
+  changes when a column moves.
+
+  A row for a group begins with its label, which has all the room up to the first
+  aggregates. Those of the first column are beside the label."
+  [grid-id columns visible-ids]
+  (let [grid (str "[data-grid-id=\"" (name grid-id) "\"] ")
+        rule (fn [selector declarations] (str grid selector " { " declarations " }\n"))
+        cell (fn [i] (str ".data-grid__row:not(.data-grid__group-row) > :nth-child(" (inc i) ")"))
+        in-column (fn [id] (str " > [data-column=\"" (name id) "\"]"))
+        places (zipmap visible-ids (rest (range)))
+        placed (fn [place] (if place (str "grid-column: " place) "display: none"))
+        by-id (into {} (map (juxt :id identity)) columns)
+        visible (map by-id visible-ids)
+        label-span (inc (count (take-while (comp nil? :aggregates) (rest visible))))]
+    (str "@layer data-grid.structure {\n"
+         (rule ".data-grid__table" (str "--dg-columns: " (str/join " " (map track visible))))
+         (rule ".data-grid__group-label" (str "grid-column: 1 / span " label-span))
+         (str/join
+          (map-indexed
+           (fn [i {:keys [id aggregates]}]
+             (let [place (places id)
+                   first? (= 1 place)]
+               (str (rule (cell i)
+                          (cond-> (placed place)
+                            first? (str "; --dg-indent: calc(var(--dg-level, 0) * 1.25rem)")))
+                    (when aggregates
+                      (str (rule (str ".data-grid__group-row" (in-column id))
+                                 (placed (when-not first? place)))
+                           (when first?
+                             (rule (str ".data-grid__group-label" (in-column id))
+                                   "display: contents")))))))
+           columns))
+         "}")))
 
 (defn button-ops
   "Make a button send `event`, or nothing if it is nil. It is then not `disabled`, because

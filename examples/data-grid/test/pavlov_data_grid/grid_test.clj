@@ -194,7 +194,7 @@
               (browser/wait-until-loaded browser :all)
               (is (str/includes? (browser/body browser :all)
                                  (str "<div class=\"data-grid__cell is-number is-key\""
-                                      " role=\"gridcell\">1</div>"
+                                      " role=\"gridcell\" aria-colindex=\"1\">1</div>"
                                       "<div class=\"data-grid__cell\"")))
               (is (nil? (re-find #"is-number[^>]*>thing" (browser/body browser :all)))))))))))
 

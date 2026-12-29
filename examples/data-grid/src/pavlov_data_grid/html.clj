@@ -1,7 +1,6 @@
 (ns pavlov-data-grid.html
   "The grid's markup."
-  (:require [clojure.string :as str]
-            [dev.onionpancakes.chassis.core :as chassis]
+  (:require [dev.onionpancakes.chassis.core :as chassis]
             [pavlov-data-grid.cells :as cells]
             [pavlov-data-grid.view :as view]))
 
@@ -12,10 +11,11 @@
 
 (defn- make-row->hiccup
   [grid-id {:keys [config cells]}]
-  (let [columns (vec (for [{:keys [id] :as column} (:columns config)]
+  (let [columns (vec (for [[i {:keys [id] :as column}] (map-indexed vector (:columns config))]
                        {:attributes {:class (into ["data-grid__cell"]
                                                   (column-classes column))
-                                     :role "gridcell"}
+                                     :role "gridcell"
+                                     :aria-colindex (inc i)}
                         :row->content (cells/make-row->content grid-id column
                                                                (get cells id))}))]
     (fn [row]
@@ -24,25 +24,30 @@
          [:div attributes (row->content row)])])))
 
 (defn- make-group->hiccup
-  "Draw a group: its label and count, and then the aggregates in their own columns. The
-  label has all the room up to them. An aggregate of the first column is beside it."
+  "Draw a group: its label and count, and a cell for each column with aggregates. They are
+  also beside the label, for when their column is the first. `view/columns-style` shows the
+  one or the other."
   [grid-id {:keys [config features]}]
   (let [columns (:columns config)
-        [before after] (split-with (comp nil? :aggregates) (rest columns))
         column-labels (into {} (map (juxt :id :label)) columns)
         group-label (cells/make-group-label config)
-        aggregate->text (into {}
-                              (for [{:keys [id aggregates] :as column} columns
-                                    aggregate aggregates]
-                                [[id aggregate]
-                                 (cells/make-aggregate->text column aggregate)]))
-        aggregates (fn [{:keys [id aggregates]} group]
-                     (for [aggregate (distinct aggregates)
-                           :let [value (get group [id aggregate])]
-                           :when (some? value)]
-                       [:span {:class "data-grid__aggregate"}
-                        [:span {:class "data-grid__aggregate-name"} (name aggregate)]
-                        " " ((aggregate->text [id aggregate]) value)]))]
+        with-aggregates (vec (for [[i {:keys [aggregates] :as column}]
+                                   (map-indexed vector columns)
+                                   :when aggregates]
+                               (assoc column
+                                      :colindex (inc i)
+                                      :value->texts
+                                      (into {}
+                                            (map (juxt identity
+                                                       #(cells/make-aggregate->text column %)))
+                                            aggregates))))
+        texts (fn [{:keys [id aggregates value->texts]} group]
+                (for [aggregate (distinct aggregates)
+                      :let [value (get group [id aggregate])]
+                      :when (some? value)]
+                  [:span {:class "data-grid__aggregate"}
+                   [:span {:class "data-grid__aggregate-name"} (name aggregate)]
+                   " " ((value->texts aggregate) value)]))]
     (fn [address column-id {:keys [value] row-count :count :as group}]
       (let [label (list
                    [:span {:class "data-grid__group-column"} (column-labels column-id)]
@@ -61,16 +66,19 @@
                 :aria-level (dec (count address))}
           [:div {:class "data-grid__group-label"
                  :role "gridcell"
-                 :aria-colspan (inc (count before))
-                 :style (str "grid-column: span " (inc (count before)))}
+                 :aria-colindex 1}
            (reduce (fn [label group-heading] (group-heading grid-id address label))
                    label
                    (keep :group-heading features))
-           (aggregates (first columns) group)]
-          (for [column after]
+           (for [{:keys [id] :as column} with-aggregates]
+             [:span {:class "data-grid__first-aggregates" :data-column (name id)}
+              (texts column group)])]
+          (for [{:keys [id colindex] :as column} with-aggregates]
             [:div {:class (into ["data-grid__cell"] (column-classes column))
-                   :role "gridcell"}
-             (aggregates column group)])]
+                   :data-column (name id)
+                   :role "gridcell"
+                   :aria-colindex colindex}
+             (texts column group)])]
          (for [group-rows (keep :group-rows features)]
            (group-rows grid-id address)))))))
 
@@ -92,10 +100,11 @@
   "The row of labels. Features may each put something around a label."
   [grid-id {:keys [config features]}]
   [:div {:class "data-grid__row" :role "row"}
-   (for [{:keys [id label] :as column} (:columns config)]
+   (for [[i {:keys [id label] :as column}] (map-indexed vector (:columns config))]
      [:div (into {:class (into ["data-grid__heading"] (column-classes column))
                   :data-column (name id)
-                  :role "columnheader"}
+                  :role "columnheader"
+                  :aria-colindex (inc i)}
                  (keep #(% column) (keep :heading-attributes features)))
       (reduce (fn [label heading] (heading grid-id column label))
               label
@@ -108,16 +117,12 @@
         :let [cells (mapv #(header-cell grid-id %) (:columns config))]
         :when (some some? cells)]
     [:div {:class "data-grid__row data-grid__header-row" :role "row"}
-     (for [cell cells]
-       [:div {:class "data-grid__header-cell" :role "gridcell"} cell])]))
-
-(defn- width
-  "A column's `grid-template-columns`. The browser's control for a date and time
-  needs more room than others."
-  [{:keys [type]}]
-  (if (= :timestamp type)
-    "minmax(var(--dg-timestamp-min-width), 1fr)"
-    "minmax(var(--dg-column-min-width), 1fr)"))
+     (map-indexed (fn [i cell]
+                    [:div {:class "data-grid__header-cell"
+                           :role "gridcell"
+                           :aria-colindex (inc i)}
+                     cell])
+                  cells)]))
 
 (defn- notice
   "What to say in place of rows. It is always there for screen readers, which
@@ -141,6 +146,12 @@
   [grid-id {:keys [config features] :as grid}]
   (let [{:keys [label class columns page-size]} config]
     [:section {:class ["data-grid" class] :data-grid-id (name grid-id)}
+     ;; It has only names that `view/html-id?` allows.
+     [:style {:class "data-grid__columns-style"}
+      (chassis/raw (view/columns-style grid-id columns
+                                       (if-let [visible (some :visible-columns features)]
+                                         (visible config)
+                                         (map :id columns))))]
      (when-let [toolbars (seq (keep #(% grid-id config) (keep :toolbar features)))]
        [:div {:class "data-grid__toolbar"} toolbars])
      [:div {:class "data-grid__frame" :data-state "loading"}
@@ -150,9 +161,10 @@
              :aria-label label
              ;; One with rows inside each other.
              :role (if (some :group? columns) "treegrid" "grid")
-             :style (str "--dg-columns: " (str/join " " (map width columns))
-                         "; --dg-rows: " page-size)}
-       [:div {:class "data-grid__header" :role "rowgroup"}
+             :style (str "--dg-rows: " page-size)}
+       [:div (into {:class "data-grid__header" :role "rowgroup"}
+                   (map #(% grid-id config))
+                   (keep :header-attributes features))
         (headings grid-id grid)
         (header-rows grid-id grid)]
        [:div {:class "data-grid__body" :role "rowgroup"}]]

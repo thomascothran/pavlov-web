@@ -23,7 +23,7 @@
   (let [{:keys [status body]} (response-for "/")]
     (is (= 200 status))
     (is (= ["telemetry" "critical-nodes"]
-           (mapv second (re-seq #"data-grid-id=\"([^\"]+)\"" body))))
+           (mapv second (re-seq #"<section[^>]* data-grid-id=\"([^\"]+)\"" body))))
     (is (str/includes? body "Last seen"))
     (is (not (str/includes? body "SYNTH-")))
     (is (str/includes? body "/js/main.js"))))

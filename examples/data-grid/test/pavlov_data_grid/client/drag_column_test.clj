@@ -104,6 +104,15 @@
              (:marker (page (conj start (move 10 10 zone))))))
       (is (= "--dg-drop-x: 163px; --dg-drop-y: 35px; --dg-drop-height: 20px"
              (:marker (page (conj start (move 250 45 zone)))))))
+    (testing "which stays within the place, also where items go up to its edges"
+      (let [zone (assoc zone :right 160 :items [(item "status" 0 5) (item "day" 100 5)])]
+        (is (= [2 158]
+               (for [x [1 159]]
+                 (->> (page (conj start (move x 9 zone)))
+                      :marker
+                      (re-find #"drop-x: (\d+)")
+                      second
+                      parse-long))))))
     (is (= "ready" ((page (conj start (move 9 9 zone) (move 9 90 nil))) "data-drop")))
     (testing "until it ends"
       (doseq [end [(release 9 9 zone) (release 9 90 nil) cancel]]

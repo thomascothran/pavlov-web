@@ -327,6 +327,35 @@
               (is (browser/wait-for #(= (range 57 61) (browser/ids browser :all))))
               (is (browser/wait-for #(= [["page" "9"]] (browser/view browser :all)))))))))))
 
+(deftest columns-change-without-a-query
+  (databases/with-each
+    (fn [datasource]
+      (browser/with-page {:all (make-grid datasource)}
+        {:views {:all [["columns" "price.id"] ["page" "2"]]}}
+        (fn [browser]
+          (browser/wait-until-loaded browser :all)
+          (let [bodies (fn [] (count (filter #(str/includes? % "innerHTML")
+                                             @(:!payloads browser))))
+                shown (fn [] (browser/property browser :all "data-grid__columns-count"
+                                               "textContent"))]
+            (is (= "2 of 9" (shown)))
+            (browser/send! browser {:type "data-grid/column-moved" :grid/id "all"
+                                    :column "id" :before "price"})
+            (browser/send! browser {:type "data-grid/column-shown" :grid/id "all"
+                                    :column "ok"})
+            (is (browser/wait-for #(= [["columns" "id.price.ok"] ["page" "2"]]
+                                      (browser/view browser :all))))
+            (is (browser/wait-for #(= "3 of 9" (shown))))
+            (testing "nor for what a browser may not send"
+              (doseq [event [{:type "data-grid/column-hidden" :column "taken_at"}
+                             {:type "data-grid/column-shifted" :column "ok" :by 7}
+                             {:type "data-grid/column-moved" :column "ok" :before "x"}]]
+                (browser/send! browser (assoc event :grid/id "all"))))
+            (Thread/sleep 100)
+            (is (= "3 of 9" (shown)))
+            (is (= 1 (bodies)))
+            (is (= (range 8 15) (browser/ids browser :all)))))))))
+
 (defn- make-link-bthread
   "Show in one grid only the rows of the region that the other is filtered by."
   []

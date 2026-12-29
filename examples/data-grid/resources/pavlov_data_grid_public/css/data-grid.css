@@ -247,12 +247,19 @@
     }
   }
 
-  /* --dg-columns is set on the table, so one change resizes every row. */
+  /* The grid's own style sheet has --dg-columns, and a place for each column. See
+     `columns-style` in view.cljc. */
   .data-grid__row {
     display: grid;
     grid-template-columns: var(--dg-columns);
     align-items: center;
     min-height: var(--dg-row-height);
+    /* The Tab key then goes from left to right, in browsers that know this. */
+    reading-flow: grid-rows;
+  }
+
+  .data-grid__row > * {
+    grid-row: 1;
   }
 
   .data-grid__body .data-grid__row {
@@ -292,7 +299,9 @@
     white-space: nowrap;
   }
 
+  /* The indent is that of the first column, in a group. */
   .data-grid__cell {
+    padding-left: calc(0.75rem + var(--dg-indent, 0rem));
     font-variant-numeric: tabular-nums;
   }
 
@@ -304,6 +313,10 @@
   }
 
   .data-grid__heading {
+    display: flex;
+    align-items: center;
+    position: relative;
+    height: var(--dg-row-height);
     color: var(--dg-text-dim);
     font-size: 0.923em;
     font-weight: 600;
@@ -313,6 +326,124 @@
 
   .data-grid .is-number {
     text-align: right;
+  }
+
+  .data-grid__heading-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The label fills the heading up to its menu, for a click to sort. */
+  .data-grid__heading:has(.data-grid__heading-label) {
+    gap: 0.125rem;
+    padding: 0 0.375rem 0 0.75rem;
+  }
+
+  /* Numbers and their heading line up on the right, so the menu is on the left. */
+  .data-grid__heading.is-number:has(.data-grid__heading-label) {
+    flex-direction: row-reverse;
+    padding: 0 0.75rem 0 0.375rem;
+  }
+
+  .data-grid__heading-label .data-grid__sort {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  .data-grid__heading:has(.data-grid__sort:hover) {
+    background: var(--dg-accent-soft);
+  }
+
+  .data-grid__heading-label .data-grid__sort:hover {
+    background: none;
+  }
+
+  .data-grid__heading-menu-button {
+    flex: none;
+    width: 1.25rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--dg-radius-control);
+    background: none;
+    color: var(--dg-text-dim);
+    cursor: pointer;
+    font: 700 1.25em / 1 var(--dg-font);
+    transition: opacity 120ms;
+  }
+
+  .data-grid__heading-menu-button:is(:hover, :has(+ :popover-open)) {
+    background: var(--dg-accent-soft);
+    color: var(--dg-accent);
+  }
+
+  /* It is there for the heading under the pointer, and always where there is none. */
+  @media (hover: hover) {
+    .data-grid__heading:not(:hover, :focus-within, :has(:popover-open))
+      .data-grid__heading-menu-button {
+      opacity: 0;
+    }
+  }
+
+  /* The edge to resize a column by */
+  .data-grid__resize {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 0.5rem;
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  .data-grid__resize::after {
+    position: absolute;
+    top: 25%;
+    right: 0;
+    bottom: 25%;
+    width: 1px;
+    background: var(--dg-line-strong);
+    content: "";
+    transition:
+      background 120ms,
+      box-shadow 120ms;
+  }
+
+  .data-grid__resize:is(:hover, :active)::after {
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--dg-accent);
+    box-shadow: 0 0 0.625rem var(--dg-accent);
+  }
+
+  @media (hover: none) {
+    .data-grid__resize {
+      pointer-events: none;
+    }
+  }
+
+  :root[data-grid-resizing] * {
+    cursor: col-resize !important;
+    user-select: none;
+  }
+
+  .data-grid__columns-control {
+    order: 2;
+  }
+
+  .data-grid__footer:not(:has(.data-grid__clear-filters:not([hidden])))
+    .data-grid__columns-control {
+    margin-left: auto;
+  }
+
+  .data-grid__columns-count {
+    color: var(--dg-accent);
+    font-variant-numeric: tabular-nums;
   }
 
   /* Sorting */
@@ -634,6 +765,42 @@
       0 0 1.25rem color-mix(in srgb, var(--dg-light) 35%, transparent),
       0 0.75rem 2rem rgb(0 0 0 / 0.28);
     color: var(--dg-text);
+    /* It can be in a heading. */
+    font: 400 var(--dg-font-size) / 1.2 var(--dg-font);
+    letter-spacing: normal;
+    text-align: left;
+    text-shadow: none;
+    text-transform: none;
+  }
+
+  .data-grid__menu hr {
+    height: 1px;
+    margin: 0.35rem 0;
+    border: 0;
+    background: var(--dg-line);
+  }
+
+  .data-grid__menu-item {
+    display: block;
+    width: 100%;
+    padding: 0.45rem 1.5rem 0.45rem 0.75rem;
+    border: 1px solid transparent;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .data-grid__menu-item:hover:not([aria-disabled="true"]) {
+    background: var(--dg-accent-soft);
+  }
+
+  .data-grid__menu-item[aria-disabled="true"] {
+    color: var(--dg-text-dim);
+    cursor: default;
+    opacity: 0.55;
   }
 
   /* A browser that cannot put the list below its button shows it in the middle of
@@ -649,7 +816,7 @@
     }
   }
 
-  .data-grid__filter-options label {
+  .data-grid__options label {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -657,11 +824,11 @@
     cursor: pointer;
   }
 
-  .data-grid__filter-options label:hover {
+  .data-grid__options label:hover {
     background: var(--dg-accent-soft);
   }
 
-  .data-grid__filter-option {
+  .data-grid__option {
     margin: 0;
     accent-color: var(--dg-accent);
   }
@@ -731,7 +898,7 @@
     user-select: none;
   }
 
-  .data-grid__heading[pavlov-drag]:not(:has(button)) {
+  .data-grid__heading[pavlov-drag]:not(:has(.data-grid__sort)) {
     cursor: grab;
   }
 
@@ -761,7 +928,7 @@
   }
 
   /* Where it will be */
-  .data-grid [data-drop="over"][style*="--dg-drop-x"]::after {
+  .data-grid [data-drop="over"][style*="--dg-drop-x"]::before {
     position: absolute;
     top: var(--dg-drop-y);
     left: calc(var(--dg-drop-x) - 1px);
@@ -772,6 +939,13 @@
     box-shadow: 0 0 0.625rem var(--dg-accent);
     content: "";
     pointer-events: none;
+  }
+
+  /* A heading can always move along the header, so only the marker says that. */
+  .data-grid .data-grid__header[data-drop] {
+    outline: 0;
+    background: var(--dg-bg-raised);
+    box-shadow: none;
   }
 
   .data-grid__ghost {
@@ -876,22 +1050,6 @@
   .data-grid__add-group {
     border-style: dashed;
     color: var(--dg-text-dim);
-  }
-
-  .data-grid__group-choice {
-    display: block;
-    width: 100%;
-    padding: 0.45rem 0.75rem;
-    border: 1px solid transparent;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-    font: var(--dg-font-size) / 1.2 var(--dg-font);
-    text-align: left;
-  }
-
-  .data-grid__group-choice:hover {
-    background: var(--dg-accent-soft);
   }
 
   .data-grid__body .data-grid__group-row {
@@ -1019,6 +1177,11 @@
     content: none;
   }
 
+  /* The grid's own style sheet shows those of the first column. */
+  .data-grid__first-aggregates {
+    display: none;
+  }
+
   .data-grid__aggregate-name {
     color: var(--dg-text-dim);
     font-size: 0.846em;
@@ -1044,10 +1207,6 @@
 
   .data-grid__group-rows .data-grid__group-rows {
     border-bottom: 0;
-  }
-
-  .data-grid__group-rows .data-grid__row > :first-child {
-    padding-left: calc(0.75rem + var(--dg-level) * 1.25rem);
   }
 
   .data-grid__group-rows .data-grid__group-row > :first-child {
@@ -1263,7 +1422,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .data-grid *,
-    .data-grid__filter-option,
+    .data-grid__option,
     .data-grid__body .data-grid__row {
       animation: none;
       transition: none;

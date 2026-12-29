@@ -11,6 +11,19 @@
   (let [rect (.getBoundingClientRect element)]
     {:left (.-left rect) :top (.-top rect) :right (.-right rect) :bottom (.-bottom rect)}))
 
+(defn- items-of
+  "The columns that are in a place, as the user sees them. That can be another order than
+  in the page's markup."
+  [element]
+  (->> (js/Array.from (.querySelectorAll element "[pavlov-drag]"))
+       (filter #(.checkVisibility %))
+       (mapv #(assoc (edges %) :column (.getAttribute % "pavlov-drag")))
+       (sort (fn [a b]
+               (if (= (:top a) (:top b))
+                 (- (:left a) (:left b))
+                 (- (:top a) (:top b)))))
+       vec))
+
 (defn- zone-at
   "The place under the pointer that takes columns, and the columns that are in it."
   [x y]
@@ -20,9 +33,7 @@
            :grid/id (grid-id element)
            :accepts (.getAttribute element "pavlov-accepts")
            :pavlov-send (.getAttribute element "pavlov-send")
-           :items (vec (for [item (js/Array.from (.querySelectorAll element "[pavlov-drag]"))
-                             :when (.checkVisibility item)]
-                         (assoc (edges item) :column (.getAttribute item "pavlov-drag")))))))
+           :items (items-of element))))
 
 (defn- pointer-event [event-type native-event]
   (let [x (.-clientX native-event)
@@ -33,8 +44,11 @@
   "The press on something that can be dragged, or nil. On a touch screen a drag scrolls
   the page, so a finger does not drag a column."
   [native-event]
-  (let [element (.closest (.-target native-event) "[pavlov-drag]")]
+  (let [element (.closest (.-target native-event)
+                          ;; What is on a heading, but does not drag it.
+                          "[pavlov-drag], [pavlov-resize], [popover]")]
     (when (and element
+               (.hasAttribute element "pavlov-drag")
                (zero? (.-button native-event))
                (not= "touch" (.-pointerType native-event)))
       {:type :data-grid.client/pointer-pressed

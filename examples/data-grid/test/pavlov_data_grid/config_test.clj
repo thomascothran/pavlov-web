@@ -119,6 +119,9 @@
           #":thing is of the type :text, which cannot have the aggregate :min"
           {:columns [{:id :thing :column :thing_name :label "Name" :aggregates [:min]}]}
 
+          #"every column is :hidden\?"
+          {:columns [{:id :id :label "ID" :hidden? true}]}
+
           #":max-group-depth"
           {:max-group-depth 0}
 

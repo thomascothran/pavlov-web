@@ -637,7 +637,7 @@
                :popovertarget popover-id
                :style (str "anchor-name: " anchor)}
       "Any"]
-     [:div {:class "data-grid__menu data-grid__filter-options"
+     [:div {:class "data-grid__menu data-grid__options data-grid__filter-options"
             :id popover-id
             :popover "auto"
             :role "group"
@@ -645,7 +645,7 @@
             :style (str "position-anchor: " anchor)}
       (for [option (map str options)]
         [:label
-         [:input {:class "data-grid__filter-option"
+         [:input {:class "data-grid__option data-grid__filter-option"
                   :type "checkbox"
                   :value option
                   :autocomplete "off"

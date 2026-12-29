@@ -1,11 +1,11 @@
 # Data Grid Plan
 
-Status: phases 0 to 4c are done, and phase 5a is next. See [Phases](#phases).
+Status: phases 0 to 5a are done, and phase 5b is next. See [Phases](#phases).
 
 This describes the finished grid. What exists so far is the core, with the features
-`resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `grouping` and
-`open-groups`, and the
-browser's `forward-events`, `resume` and `address`.
+`resume`, `conditions`, `sorting`, `filtering`, `counting`, `paging`, `columns`,
+`grouping` and `open-groups`, and the browser's `forward-events`, `resume`, `address`,
+`drag-column` and `resize-column`.
 
 ## Goal
 
@@ -22,8 +22,8 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 1. The browser holds one page of rows for each grid, as HTML. It never holds the
    result set.
 2. The server owns the state: sort, filters, groups, page, column order and
-   selection. The browser owns only what must react at once: the drag in
-   progress and the active cell.
+   selection. The browser owns only what must react at once, which is the drag in
+   progress and the active cell, and the widths of columns, which depend on its window.
 3. A client can name only what the config allows. No client text becomes SQL
    text.
 4. All styling is through classes and CSS variables. No Tailwind and no CDN.
@@ -51,6 +51,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 | Empty values in a sort | Last, in either direction |
 | Several filters on a column | Yes, joined by "and" or "or". Before grouping |
 | Grouping | In three steps: groups, then large groups, then dragging |
+| Moving and hiding columns | With CSS. Every row has all columns, so it needs no query |
 
 ## Config
 
@@ -101,7 +102,7 @@ another project, copy `src/pavlov_data_grid/` and its stylesheet, and write a co
 The keys that work now are `:label`, `:class`, `:source`, `:row-key`, `:sort`,
 `:page-size`, `:page-sizes`, `:count`, `:max-group-depth`, `:group-page-size`,
 `:max-open-groups` and `:timeout-seconds`, and for a column `:id`, `:label`, `:column`, `:class`, `:format`,
-`:sort?`, `:filter`, `:options`, `:max-conditions`, `:group?` and `:aggregates`. Each feature brings its own keys, and a key that no feature knows is
+`:sort?`, `:filter`, `:options`, `:max-conditions`, `:group?`, `:aggregates` and `:hidden?`. Each feature brings its own keys, and a key that no feature knows is
 an error. So the config above is refused until the later phases add the rest. All of
 the options work.
 
@@ -129,6 +130,8 @@ the options work.
   All of them can have `:empty` and `:not-empty` too. `:in` and `:not-in` need
   `:options`, which are the choices. A column with options has these two, to choose
   several, or `:=` and `:not=`, to choose one.
+- **`:hidden? true`** is for a column that shows only when the user asks for it. It is not
+  for what a user may not see: the rows in the browser have it anyway.
 - **`:datasource` must not be a single connection**, because queries run at the
   same time.
 - **`:scope`** adds a condition to every query of a connection, including counts,
@@ -217,7 +220,7 @@ client events it accepts, its part of the SQL, and its region of the page.
 | `open-groups` | Open groups, and the page of each | A new query, to end what is about the old page. The page shown, to know its groups and open those that were open |
 | `paging` | Page and page size | Changes to `:rows` or `:order`, to return to page 1. The total, to know the last page |
 | `counting` | Total for the main pager | Changes to `:rows`. The query for the rows, to count with the same parts |
-| `columns` | Order, visibility, widths | Nothing |
+| `columns` | Which columns show, and their order | Nothing |
 | `selection` | Selected keys | New rows, to mark those selected |
 | `export` | Download links | The latest query |
 | `resume` | Restoring a view after a reconnect or from the URL | Any part changing, to tell the browser |
@@ -243,6 +246,8 @@ On the server a feature is a plain map, and a grid is a vector of them:
    :bthreads      make-bthreads      ; grid ID, config -> {name bthread}
    :sql           {:sort add-order}  ; part -> (fn [query value config])
    :heading       heading            ; grid ID, column, label -> Hiccup for the label
+   :visible-columns visible-columns  ; config -> IDs of the columns to begin with
+   :header-attributes header-attributes ; grid ID, config -> attributes of the header
    :heading-attributes heading-attributes ; column -> attributes of the whole heading
    :header-cell   header-cell        ; grid ID, column -> Hiccup for a row below the labels
    :controls      controls           ; grid ID, config -> Hiccup for the footer
@@ -271,9 +276,9 @@ event type or part are an error at startup.
    `view.cljc` and Pavlov. A test checks this.
 5. **Each selector has one owner.** The core draws bare rows and announces
    `page-shown`. Features then mark their own attributes, such as `aria-selected`.
-   Headings come with the page, and `sorting` marks its `aria-sort` on them. Once
-   `columns` can draw the header again, it must announce `header-shown`, so that
-   sorting and filtering show their state again.
+   Headings come with the page, and `sorting` marks its `aria-sort` on them. The header
+   is never drawn again, so what the features show there, and what the user types there,
+   stays when a column moves.
 6. **No IO in feature bthreads.** They request `query-requested`. A subscriber
    does the work, so tests and the model checker can replace it.
 7. **Prefer a scenario for each story** over one bthread with many cases. A
@@ -295,9 +300,9 @@ Every feature announces its state in the same form:
 ```
 
 `:affects` says what kind of change it is: `:rows` (which rows match, or how they
-are grouped), `:order`, `:columns` or `:page`. Others react to the kind, not to a
+are grouped), `:order` or `:page`. Others react to the kind, not to a
 feature's name. So a new search feature resets the page and the count without
-edits to either, and hiding a column does neither.
+edits to either. Hiding a column affects nothing, so there is not even a query.
 
 A part that a link may have also carries `:params`, its names and texts for the
 address, such as `[["filter.region.eq" "east"]]`.
@@ -389,7 +394,7 @@ and change them with DOM ops. So neither depends on Chassis.
 
 | Bthread | Why it cannot be on the server |
 | --- | --- |
-| `resize-column` | Must follow the pointer. Sends the width once, on release |
+| `resize-column` | Must follow the pointer. Keeps the widths, which the server has no use for |
 | `drag-column` | Must follow the pointer. Sends the column and its place once, on drop |
 | `active-cell` | Arrow keys must move focus at once, and focus must survive a new page |
 | `connection-status` | The server cannot report its own absence |
@@ -397,7 +402,7 @@ and change them with DOM ops. So neither depends on Chassis.
 | `resume` | Begins each connection with the last view the server confirmed |
 | `address` | Only the browser has the address bar. Keeps the confirmed view there |
 
-`drag-column` and the last three exist. They follow the same coupling rules. Everything else is
+All but `active-cell` and `connection-status` exist. They follow the same coupling rules. Everything else is
 forwarded to the server.
 
 `forward-events` has no list of events, which each new feature would have to
@@ -414,20 +419,19 @@ against the feature's schema, like anything else from a browser.
 
 ### Events
 
-The events for columns, selection and export are still to come, and so is
-`header-shown`.
+The events for selection and export are still to come.
 
 - Client to server: `retry-requested`, `sort-clicked`, `filter-changed`,
   `filter-added`, `filter-removed`, `filters-cleared`, `grouping-added`,
   `grouping-removed`, `group-opened`, `group-closed`, `group-focused`, `focus-left`,
   `page-requested`,
   `page-size-changed`,
-  `column-moved`, `column-resized`, `column-visibility-toggled`, `row-toggled`,
+  `column-moved`, `column-shifted`, `column-hidden`, `column-shown`, `row-toggled`,
   `page-selection-toggled`, `export-clicked`, `resume-requested`.
 - Inside the server: `part-changed`, `condition-set`, `query-requested`,
   `rows-loaded`, `count-loaded`, `query-failed`, `page-failed`, `total-changed`,
   `focus-requested`,
-  `view-restored`, `header-shown`, `page-shown`, `selection-changed`.
+  `view-restored`, `page-shown`, `selection-changed`.
 - Server to client, besides DOM ops: `view-confirmed`.
 - Inside the browser: `address-opened`, `address-changed`.
 
@@ -454,8 +458,8 @@ The view is kept in the URL's fragment, as names and texts that a person can rea
 - **A fragment, not a query string**, because browsers do not send fragments to
   the server. Filter values then stay out of server logs. They are still in the
   browser's history and in any link a user shares.
-- It holds sort, filters, page, page size, grouping and focus, and later column order
-  and visibility. It leaves out selection, open groups, widths and conditions set
+- It holds sort, filters, page, page size, grouping and focus, and the columns that show,
+  in their order. It leaves out selection, open groups, widths and conditions set
   by the host.
 - What a grid shows by default is not in it.
 - The server sends `view-confirmed` after each change. The `address` bthread requests
@@ -694,8 +698,8 @@ What the user can do, with the phase in which it comes:
 - It knows nothing about grouping. The markup says what can be dragged, with
   `pavlov-drag` and `pavlov-drag-label`, and where to: `pavlov-accepts` lists the columns
   that a place takes, and its `pavlov-send` is the event for a drop. The browser adds the
-  `:column`, and the column that it comes `:before`, if there is one. Phase 5a can use the
-  same for reordering columns.
+  `:column`, and the column that it comes `:before`, if there is one. The header takes
+  headings in the same way, to reorder the columns.
 - The server keeps `pavlov-accepts` up to date. It leaves out a column that is in the
   focus, and new ones when there is no room for more. The bar lights up only for what it
   takes, and a heading cannot go to another grid.
@@ -785,6 +789,46 @@ database does:
 - Aggregates read every matching row. For very large tables, use a view with the totals
   ready, or leave the aggregates out of the config.
 
+## Columns
+
+What the user can do:
+
+- **Move** a column by dragging its heading along the header, or with "Move left" and "Move
+  right" in the menu of the heading. The menu stays open, to go several places at once.
+- **Hide** it from that menu. The "Columns" button below the grid lists all columns with
+  checkboxes, and says "5 of 6" when some are hidden. The last one cannot be hidden.
+- **Resize** it by dragging the edge of its heading. A double click brings back the automatic
+  width. The menu has "Wider", "Narrower" and "Automatic width". Escape ends a drag.
+
+The menus are for the keyboard and for touch, where a drag scrolls. They work for a mouse too.
+
+### How it works
+
+- **Every row has the cells of all columns, in the order of the config.** Each grid has a
+  small style sheet of its own, which says where each column goes, or that it does not show.
+  `view/columns-style` writes it. A change replaces that one text. So it needs no query, open
+  groups stay open on their page, and a filter keeps what the user types.
+- The price is that hidden columns are read and sent as well. That is little for a page of
+  rows. For a very large column, leave it out of the config.
+- **The order of the markup is not the order on the screen.** Chrome is told to follow the
+  screen with the Tab key (`reading-flow`). Other browsers may follow the config's order. The
+  active cell in phase 5b goes by the screen everywhere. `aria-colindex` is the
+  place in the config, for headings and cells alike.
+- **A group's label** has the room up to the first column with aggregates. If that is the
+  first column itself, its aggregates are beside the label. Both places have them, and the
+  style sheet shows one.
+- **A hidden column still filters and sorts** if it did before.
+- A column that is shown again goes back to where it was. After a link, it goes after the one
+  that it follows in the config.
+- A link has the visible columns in their order, as `columns=node.region.latency`. It has none
+  if they are the config's.
+- **Widths are only in the browser**, in the bthread `resize-column`. They last through a lost
+  connection, but not when the page is loaded again. Columns share the room until the user
+  resizes one. That one and those to its left then have fixed widths, because its edge would
+  otherwise not stay under the pointer. Those to its right share what is left.
+- While dragging, the grid does not scroll sideways by itself. The menu does what is then out
+  of reach.
+
 ## Look and theming
 
 - A theme is a set of variables, and nothing else. All rules read them, so a new theme
@@ -823,8 +867,8 @@ database does:
   numbers get `is-number` by themselves. State is in attributes, such as `aria-sort`,
   `data-state` and later `aria-selected`, so CSS can use it.
 - An empty cell shows a dash. It is made by CSS, so it is not in what a user copies.
-- Column widths are one `grid-template-columns` variable on the grid's table, so a
-  resize is one DOM op, not one per cell.
+- Column widths are CSS variables on the grid's frame, so a resize is one DOM op, not one
+  per cell.
 - `prefers-reduced-motion` turns the moving lights and all transitions off. The
   header's line then stays lit while a query runs.
 - The list of a pick-several filter is a popover, placed with CSS anchor
@@ -836,7 +880,7 @@ database does:
 ## Accessibility and keys
 
 `role="grid"`, with `aria-rowcount`, `aria-colcount`, `aria-sort`, and one tab
-stop. So far there are `aria-colcount` and `aria-sort`, and headings and filters are
+stop. So far there are `aria-colcount`, `aria-colindex` and `aria-sort`, and headings and filters are
 ordinary controls that Tab reaches one by one. The rest comes in phase 5b, except for
 selecting rows, which comes in phase 6.
 
@@ -847,8 +891,8 @@ selecting rows, which comes in phase 6.
 | Enter on a header or group | Sort, or open and close |
 | Space on a row | Select |
 
-Column resize and reorder also get column menu entries in phase 5a, because a drag
-cannot be done from a keyboard.
+A menu on each heading moves, resizes and hides its column, because a drag cannot be done
+from a keyboard.
 
 ## CSV export
 
@@ -967,7 +1011,7 @@ Each ends with something that runs, with all suites passing.
 - [x] **4b. Large groups.** A pager for each open group, the limit on open groups,
       groups that stay open when the rows are sorted, and focus.
 - [x] **4c. Dragging** a heading to the group bar, and a chip to another place in it.
-- [ ] **5a. Columns.** Resize by dragging the edge of a heading. Reorder by dragging a
+- [x] **5a. Columns.** Resize by dragging the edge of a heading. Reorder by dragging a
       heading along the header, with the drag of 4c. Hide columns, and show them again.
       A menu on each heading does all of these too, for the keyboard and for touch.
       Links keep the order and what is hidden, but not the widths, which depend on the

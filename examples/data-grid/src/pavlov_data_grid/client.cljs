@@ -5,6 +5,8 @@
             [pavlov-data-grid.client.drag-column :as drag-column]
             [pavlov-data-grid.client.drag-events :as drag-events]
             [pavlov-data-grid.client.forward-events :as forward-events]
+            [pavlov-data-grid.client.resize-column :as resize-column]
+            [pavlov-data-grid.client.resize-events :as resize-events]
             [pavlov-data-grid.client.resume :as resume]
             [pavlov-data-grid.client.translate-click :refer [translate-click]]
             [tech.thomascothran.pavlov.bprogram :as bp]
@@ -62,6 +64,7 @@
                :dom-event-redirect (dom/make-dom-event-redirect-bthread)
                :drag-column (drag-column/make-drag-column-bthread)
                :forward-events (forward-events/make-forward-events-bthread)
+               :resize-column (resize-column/make-resize-column-bthread)
                :resume (resume/make-resume-bthread grid-ids views)
                :server-events (make-server-events-bthread)
                :server-bridge bridge-bthread}
@@ -72,6 +75,7 @@
                    {:submit! submit!
                     :translators {"click" translate-click}})
           detach-drag! (drag-events/attach! submit!)
+          detach-resize! (resize-events/attach! submit!)
           ;; A link to another view of this page does not load the page again.
           open-address! (fn []
                           (submit! {:type :data-grid.client/address-opened
@@ -82,4 +86,5 @@
         (.removeEventListener js/window "hashchange" open-address!)
         (detach!)
         (detach-drag!)
+        (detach-resize!)
         (cleanup!)))))

@@ -153,15 +153,15 @@ test("sorting and filtering change the rows and the address", () =>
     await page.click(`${column("node", "heading")} button`);
     await page.keyboard.up("Shift");
     await page.waitForFunction(
-      (heading) => document.querySelector(heading).textContent.endsWith("2"),
+      (heading) => document.querySelector(heading).textContent === "2",
       {},
-      column("node", "heading"),
+      `${column("node", "heading")} .data-grid__sort-place`,
     );
     assert.deepEqual(
       await page.$$eval(`${grid}.data-grid__heading`, (headings) =>
         headings.map((heading) => heading.ariaSort),
       ),
-      ["ascending", "none", "none", "descending", "none", "none"],
+      ["ascending", "none", "none", "descending", "none", "none", "none"],
     );
 
     // A list stays open, for several choices.
@@ -205,7 +205,7 @@ test("sorting and filtering change the rows and the address", () =>
     await nodes.until((rows) => rows.length === 50);
     assert.equal(await page.$eval(node, (input) => input.value), "");
     assert.equal(
-      await page.$$eval(`${grid}input[type="checkbox"]:checked`, (inputs) => inputs.length),
+      await page.$$eval(`${grid}.data-grid__filter-option:checked`, (inputs) => inputs.length),
       0,
     );
   }));
@@ -534,6 +534,156 @@ test("a heading is dragged to the group bar, and chips change places", () =>
     await untilChips(["Status"]);
     await page.click(`${heading("region")} button`);
     await page.waitForSelector(`${heading("region")}[aria-sort="ascending"]`);
+  }));
+
+test("columns move, hide and change width without new rows", () =>
+  withPage(async (page) => {
+    const grid = '[data-grid-id="telemetry"] ';
+    const heading = (name) => `${grid}.data-grid__heading[data-column="${name}"]`;
+    const menu = (name) => `${heading(name)} .data-grid__heading-menu-button`;
+    // The visible columns from left to right, with the left edges and the widths of their
+    // headings, their filters and the cells of the first row.
+    const layout = () =>
+      page.evaluate((grid) => {
+        const cells = (row) =>
+          Array.from(document.querySelector(grid + row).children)
+            .map((cell, index) => [index, cell.getBoundingClientRect()])
+            .filter(([, box]) => box.width > 0)
+            .sort(([, a], [, b]) => a.left - b.left)
+            .map(([index, box]) => [index, Math.round(box.left), Math.round(box.width)]);
+        const headings = cells(".data-grid__header .data-grid__row");
+        const names = Array.from(
+          document.querySelector(grid + ".data-grid__header .data-grid__row").children,
+          (heading) => heading.dataset.column,
+        );
+        return {
+          names: headings.map(([index]) => names[index]),
+          widths: headings.map(([, , width]) => width),
+          aligned: [".data-grid__header-row", ".data-grid__body .data-grid__row"].every(
+            (row) => JSON.stringify(cells(row)) === JSON.stringify(headings),
+          ),
+        };
+      }, grid);
+    const untilNames = async (...expected) => {
+      let now;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        now = await layout();
+        if (now.names.join() === expected.join()) break;
+        await sleep(20);
+      }
+      assert.deepEqual(now.names, expected);
+      assert.ok(now.aligned);
+      return now;
+    };
+    const untilWidth = async (name, matches) => {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const { names, widths, aligned } = await layout();
+        if (matches(widths[names.indexOf(name)])) {
+          assert.ok(aligned);
+          return widths;
+        }
+        await sleep(20);
+      }
+      assert.fail(`The widths are ${JSON.stringify(await layout())}`);
+    };
+    const drag = async (from, x, y) => {
+      const box = await (await page.$(from)).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x(box), y(box), { steps: 5 });
+    };
+
+    await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
+    // It is still there at the end if nothing has loaded the rows again.
+    await page.$eval(rows("telemetry"), (row) => (row.dataset.first = "true"));
+    const start = await untilNames(
+      ...["node", "region", "status", "latency", "packets", "seen-at"],
+    );
+
+    // The menu stays open, and does several things with the keyboard.
+    await page.focus(menu("status"));
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(`${heading("status")} :popover-open`);
+    await page.focus(`${heading("status")} .data-grid__move-left`);
+    await page.keyboard.press("Enter");
+    await untilNames("node", "status", "region", "latency", "packets", "seen-at");
+    await page.keyboard.press("Enter");
+    await untilNames("status", "node", "region", "latency", "packets", "seen-at");
+    await page.waitForSelector(
+      `${heading("status")} .data-grid__move-left[aria-disabled="true"]:focus`,
+    );
+    await page.focus(`${heading("status")} [pavlov-resize-by="24"]`);
+    await page.keyboard.press("Enter");
+    await untilWidth("status", (width) => width === start.widths[0] + 24);
+    await page.click(`${heading("status")} [pavlov-resize-reset]`);
+    await untilWidth("status", (width) => width === start.widths[0]);
+
+    // The heading goes, and the keyboard goes to where it can be shown again.
+    await page.focus(`${heading("status")} .data-grid__hide-column`);
+    await page.keyboard.press("Enter");
+    await untilNames("node", "region", "latency", "packets", "seen-at");
+    await page.waitForSelector(`${grid}.data-grid__choose-columns:focus`);
+    await page.waitForFunction(
+      () => location.hash === "#telemetry.columns=node.region.latency.packets.seen-at",
+    );
+    await page.click(`${grid}.data-grid__choose-columns`);
+    await page.click(`${grid}.data-grid__column-option[data-column="status"]`);
+    await untilNames("status", "node", "region", "latency", "packets", "seen-at");
+    await page.click(`${grid}.data-grid__column-option[data-column="id"]`);
+    await untilNames("status", "node", "region", "latency", "packets", "seen-at", "id");
+    await page.click(`${grid}.data-grid__column-option[data-column="id"]`);
+    await page.keyboard.press("Escape");
+
+    // A heading is dropped before another, over their filters, and does not sort.
+    await page.evaluate(() => scrollTo(0, 0));
+    const notLoadedAgain = async () =>
+      assert.ok(await page.$(`${rows("telemetry")}[data-first="true"]`));
+    await notLoadedAgain();
+    await page.type(`${grid}[data-column="node"] .data-grid__filter-from`, "S");
+    await page.waitForFunction(
+      (row) => document.querySelector(row).dataset.first !== "true",
+      {},
+      rows("telemetry"),
+    );
+    await page.$eval(rows("telemetry"), (row) => (row.dataset.first = "true"));
+    const region = await (await page.$(heading("region"))).boundingBox();
+    await drag(heading("packets"), () => region.x + 9, () => region.y + region.height + 9);
+    await page.waitForSelector(`${grid}.data-grid__header[data-drop="over"]`);
+    await page.mouse.up();
+    await untilNames("status", "node", "packets", "region", "latency", "seen-at");
+    assert.ok(await page.$(`${heading("packets")}[aria-sort="none"]`));
+
+    // An edge stays under the pointer.
+    const edge = `${heading("packets")} .data-grid__resize`;
+    const { names, widths } = await layout();
+    const packets = names.indexOf("packets");
+    const before = await (await page.$(edge)).boundingBox();
+    await drag(edge, (box) => box.x + box.width / 2 - 40, (box) => box.y + 60);
+    const during = await untilWidth("packets", (width) => width === widths[packets] - 40);
+    assert.deepEqual(during.slice(0, packets), widths.slice(0, packets));
+    assert.equal(
+      Math.round((await (await page.$(edge)).boundingBox()).x),
+      Math.round(before.x) - 40,
+    );
+    await page.keyboard.press("Escape");
+    await untilWidth("packets", (width) => width === widths[packets]);
+    await page.mouse.up();
+    await drag(edge, (box) => box.x + box.width / 2 + 30, (box) => box.y);
+    await page.mouse.up();
+    await untilWidth("packets", (width) => width === widths[packets] + 30);
+
+    // Widths last through a lost connection, and the order and the filter do too.
+    await page.waitForFunction(() => location.hash.includes("filter.node.contains=S"));
+    await notLoadedAgain();
+    await page.evaluate(() => {
+      document.querySelector(".data-grid__body").replaceChildren();
+      window.appSockets[0].close();
+    });
+    await page.waitForSelector(rows("telemetry"), { timeout: 10_000 });
+    await untilNames("status", "node", "packets", "region", "latency", "seen-at");
+    await untilWidth("packets", (width) => width === widths[packets] + 30);
+    await (await page.$(edge)).click({ count: 2 });
+    await untilWidth("packets", (width) => width !== widths[packets] + 30);
   }));
 
 test("a grid without rows says so, and can be cleared", () =>

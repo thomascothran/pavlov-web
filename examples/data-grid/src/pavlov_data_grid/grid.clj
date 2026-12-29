@@ -6,6 +6,7 @@
             [pavlov-data-grid.connection :as connection]
             [pavlov-data-grid.core :as core]
             [pavlov-data-grid.db :as db]
+            [pavlov-data-grid.features.columns :as columns]
             [pavlov-data-grid.features.conditions :as conditions]
             [pavlov-data-grid.features.counting :as counting]
             [pavlov-data-grid.features.filtering :as filtering]
@@ -27,6 +28,7 @@
    filtering/feature
    counting/feature
    paging/feature
+   columns/feature
    grouping/feature
    open-groups/feature])
 
@@ -101,6 +103,8 @@
     - `:aggregates`, a vector of what to show for a group: `:sum`, `:avg`, `:min` and
       `:max` for a number, and the last two for a date or a time. Groups sort by the
       first of them
+    - `:hidden?`, true if it does not show until the user asks for it. The rows in the
+      browser have it anyway, so do not use this for what a user may not see
   - `:row-key` lists the database columns that identify a row. Without it, the
     database may give rows in another order for each page, so that some are shown
     twice and others never
