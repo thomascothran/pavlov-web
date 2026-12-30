@@ -7,7 +7,7 @@
  {:pavlov-bthreads
   {:text "How to write bthreads with Pavlov, a behavioral programming library:
 - Each bthread is one independent behavior. Behaviors are composed by running many bthreads, which wait for and block each other's events.
-- `b/scenario` is the default constructor and suits about 90% of bthreads. `b/step` takes `(fn [state event] [next-state bid])` and needs a clear reason, such as performing IO in the step itself. Holding state, or handling several types of event, is not one.
+- `b/scenario` is the default constructor and suits about 90% of bthreads. `b/step` takes `(fn [state event] [next-state bid])` and needs a clear reason, given in a comment or docstring. Holding state, handling several types of event, or performing IO in the step is not one, because a scenario can do all of that.
 - Do not default to state machines. Prefer linear scenarios that tell the story of what happens, expressive enough that a person can read it and know what the program does. This applies to the size and name of a scenario and to the names of its events.
 - Avoid branching inside a scenario. Prefer several scenarios for a feature.
 - Bids are data literals, without abstractions on top of Pavlov.
@@ -54,16 +54,12 @@
    :calls ["tech.thomascothran.pavlov.bthread/step"]
    :context [:pavlov-bthreads]
    :questions
-   {:does-io
-    {:type :noul
-     :ask "Does the function given to `b/step` itself perform a side effect when it runs, such as changing the DOM or sending over a socket? Logging does not count. Answer low if it only returns bids that request events, even if another part of the program performs IO for those events."}
-
-    :states-a-reason
+   {:states-a-reason
     {:type :noul
      :ask "Does a docstring or comment here say explicitly why this bthread uses `b/step` and not `b/scenario`? Answer low if it only says what the bthread does."}}
 
    :verdict
-   {:fail [:and [:< :does-io 0.50] [:< :states-a-reason 0.80]]}
+   {:fail [:< :states-a-reason 0.80]}
    :message "Use `b/scenario` unless there is a clear reason not to. Write each behavior as its own linear scenario. If this must be a `b/step`, say why in a comment or the docstring."}
 
   {:id :rules-do-not-draw
