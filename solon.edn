@@ -1,0 +1,95 @@
+;; Rules for Solon, https://github.com/thomascothran/solon
+;; Every module and every example follows the same ones.
+{:provider {:type :typesafe
+            :model "jev-1.14.0"}
+
+ :contexts
+ {:pavlov-bthreads
+  {:text "How to write bthreads with Pavlov, a behavioral programming library:
+- Each bthread is one independent behavior. Behaviors are composed by running many bthreads, which wait for and block each other's events.
+- `b/scenario` is the default constructor and suits about 90% of bthreads. `b/step` takes `(fn [state event] [next-state bid])` and is for the rare rest.
+- Do not default to state machines. Prefer linear scenarios that tell the story of what happens, expressive enough that a person can read it and know what the program does. This applies to the size and name of a scenario and to the names of its events.
+- Avoid branching inside a scenario. Prefer several scenarios for a feature.
+- Bids are data literals, without abstractions on top of Pavlov.
+- A `b/scenario` step is a literal bid map, or a function of `{:keys [event state]}` that returns `{:bid ... :state ... :next-step ...}`. Carrying data in `:state` from one step to the next is not a state machine. Modes, phases or flags in `:state` that decide what to do next are.
+- `:next-step :first` starts the scenario again. `:next-step :current` repeats a step, for example to spawn a child scenario for each event of a type. Neither is a state machine by itself.
+- `:wait-where`, `:block-where` and `:until-where` filter events by their payload, so that no function has to."}}
+
+ :rules
+ [{:id :scenario-hygiene
+   :files ["modules/*/src/**/*.clj*" "examples/*/src/**/*.clj*"]
+   :calls ["tech.thomascothran.pavlov.bthread/scenario"]
+   :context [:pavlov-bthreads]
+   :questions
+   {:multiple-outcomes
+    {:type :noul
+     :ask "Does this `b/scenario` branch across two or more distinct outcomes or event paths — requesting different event types, blocking different events, or following different sequences depending on a condition or event type (not counting a `when` guard that simply returns a single bid or `nil` to opt out)?"}
+
+    :only-simple-guard
+    {:type :noul
+     :ask "Is any conditional expression in this `b/scenario` limited strictly to a simple guard — either opting out with `nil` bid, setting an optional field on one event type, or selecting a single `:wait-on` / `:wait-where` / `:until-where` matcher while still requesting one fixed outcome?"}
+
+    :state-machine-control-flow
+    {:type :noul
+     :ask "Does this `b/scenario` encode a stateful or non-linear state machine — using mode/phase/flag values in `:state` or conditional `:next-step` loops/jumps to dispatch across multiple states (rather than carrying data in `:state` along a linear step vector, repeating from `:first`, or looping a stateless listener/spawner with `:next-step :current`)?"}}
+
+   :verdict
+   {:warn [:or
+           [:and [:>= :multiple-outcomes 0.65] [:< :only-simple-guard 0.50]]
+           [:>= :state-machine-control-flow 0.50]]
+    :fail [:or
+           [:and [:>= :multiple-outcomes 0.80] [:< :only-simple-guard 0.40]]
+           [:>= :state-machine-control-flow 0.80]]}
+   :message "Keep each `b/scenario` a single linear story. Split distinct outcomes into separate scenario bthreads and avoid encoding state machines inside `b/scenario`."}
+
+  {:id :scenario-steps-use-state
+   :files ["modules/*/src/**/*.clj*" "examples/*/src/**/*.clj*"]
+   :check {:type :forbid-closed-over-locals
+           :calls ["tech.thomascothran.pavlov.bthread/scenario"]}
+   :message "A `b/scenario` step takes every local it uses from its own `:event` or `:state`, even a constant, and the steps are a vector written in the call. The model checker cannot see a closed-over value: runs that differ only in it look alike, and some may never be explored. Put the value in `:initial-state` and read it from the step's `:state`."}
+
+  {:id :step-hygiene
+   :files ["modules/*/src/**/*.clj*" "examples/*/src/**/*.clj*"]
+   :calls ["tech.thomascothran.pavlov.bthread/step"]
+   :context [:pavlov-bthreads]
+   :questions
+   {:threads-non-nil-state
+    {:type :noul
+     :ask "Does this `b/step` function thread non-nil state across steps — returning a non-nil first element in `[next-state bid]` and inspecting the `state` argument to decide its next bid?"}
+
+    :domain-state-machine
+    {:type :noul
+     :ask "Does this `b/step` function encode a multi-step domain workflow or state machine (tracking phases, modes, or lifecycle transitions) that could instead be decomposed into linear `b/scenario` bthreads?"}}
+
+   :verdict
+   {:warn [:>= :threads-non-nil-state 0.60]
+    :fail [:and [:>= :threads-non-nil-state 0.80]
+                [:>= :domain-state-machine 0.65]]}
+   :message "Prefer composing linear `b/scenario` bthreads over writing stateful workflow logic with `b/step`."}
+
+  {:id :rules-do-not-draw
+   :files ["modules/*/src/**/*.clj*" "examples/*/src/**/*.clj*"]
+   :calls ["tech.thomascothran.pavlov.bthread/*"]
+   :questions
+   {:mixes
+    {:type :noul
+     :ask "Does this function both decide what the program does and draw it, by building DOM operations, HTML or CSS class names?"
+     :warn [:>= 0.50]
+     :fail [:>= 0.80]
+     :message "Keep behavior and drawing in separate bthreads."}}}
+
+  {:id :logic-tests-are-pure
+   :files ["modules/*/test/**/*_test.clj*" "examples/*/test/**/*_test.clj*"]
+   :questions
+   {:needless-database
+    {:type :noul
+     :ask "Does this test file use a real database to test behavior that does not depend on SQL or on the database?"
+     :warn [:>= 0.50]
+     :fail [:>= 0.80]
+     :message "Test logic without a database."}
+    :waits-on-time
+    {:type :noul
+     :ask "Do these tests depend on real time, such as sleeping, polling or timeouts?"
+     :warn [:>= 0.50]
+     :fail [:>= 0.80]
+     :message "Tests must not wait for real time."}}}]}
