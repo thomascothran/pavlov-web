@@ -73,65 +73,63 @@
      :fail [:>= 0.80]
      :message "Keep behavior and drawing in separate bthreads."}}}
 
-  {:id :logic-tests-are-pure
-   :files ["modules/*/test/**/*_test.clj*" "examples/*/test/**/*_test.clj*"]
-   :questions
-   {:needless-database
-    {:type :noul
-     :ask "Does this test file use a real database to test behavior that does not depend on SQL or on the database?"
-     :warn [:>= 0.50]
-     :fail [:>= 0.80]
-     :message "Test logic without a database."}
-    :waits-on-time
-    {:type :noul
-     :ask "Do these tests depend on real time, such as sleeping, polling or timeouts?"
-     :warn [:>= 0.50]
-     :fail [:>= 0.80]
-     :message "Tests must not wait for real time."}}}
-
-  ;; Tests of the examples are sorted by kind, with a directory and a namespace
+  ;; Tests are sorted by kind, with a directory and a namespace
   ;; segment for each: `unit`, `model` and `integration`.
-  {:id :example-tests-are-sorted
-   :files ["examples/*/test/**/*_test.clj*"
+  {:id :tests-are-sorted
+   :files ["modules/*/test/**/*_test.clj*"
+           "examples/*/test/**/*_test.clj*"
+           "!modules/*/test/**/unit/**"
            "!examples/*/test/**/unit/**"
+           "!modules/*/test/**/model/**"
            "!examples/*/test/**/model/**"
+           "!modules/*/test/**/integration/**"
            "!examples/*/test/**/integration/**"]
    :check {:type :forbid-patterns
            :forbid ["\\(ns\\s+[^\\s()]+"]}
    :message "Put this test in a `*.unit.*`, `*.model.*` or `*.integration.*` namespace. Model checks go in `model`. Tests that do I/O or use a DOM, jsdom included, go in `integration`. The rest go in `unit`."}
 
-  {:id :example-model-checks-are-in-model
-   :files ["examples/*/test/**/*.clj*"
+  {:id :model-checks-are-in-model
+   :files ["modules/*/test/**/*.clj*"
+           "examples/*/test/**/*.clj*"
+           "!modules/*/test/**/model/**"
            "!examples/*/test/**/model/**"]
    :check {:type :forbid-requires
            :forbid-ns ["tech.thomascothran.pavlov.model.check"]}
    :message "Model checks go in a `*.model.*` namespace."}
 
-  {:id :example-pure-tests-redefine-nothing
-   :files ["examples/*/test/**/unit/**/*.clj*"
+  {:id :pure-tests-redefine-nothing
+   :files ["modules/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/unit/**/*.clj*"
+           "modules/*/test/**/model/**/*.clj*"
            "examples/*/test/**/model/**/*.clj*"]
    :check {:type :forbid-var-usages
            :forbid ["clojure.core/with-redefs" "clojure.core/with-redefs-fn" "clojure.core/alter-var-root"
                     "cljs.core/with-redefs"]}
    :message "Unit tests and model checks do not redefine vars. Pass what the code needs as an argument, or test the events that the bthreads request."}
 
-  {:id :example-pure-tests-set-no-globals
-   :files ["examples/*/test/**/unit/**/*.clj*"
+  {:id :pure-tests-set-no-globals
+   :files ["modules/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/unit/**/*.clj*"
+           "modules/*/test/**/model/**/*.clj*"
            "examples/*/test/**/model/**/*.clj*"]
    :check {:type :forbid-patterns
            :forbid ["\\((?:set!|aset)\\s+(?:\\(\\S+\\s+)?js/[^\\s()]+"]}
    :message "Unit tests and model checks do not replace JavaScript globals. Pass what the code needs as an argument, or move this test to `integration`."}
 
   ;; jsdom does no I/O, but a test that needs a page is not a unit test.
-  {:id :example-pure-tests-use-no-dom
-   :files ["examples/*/test/**/unit/**/*.clj*"
+  {:id :pure-tests-use-no-dom
+   :files ["modules/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/unit/**/*.clj*"
+           "modules/*/test/**/model/**/*.clj*"
            "examples/*/test/**/model/**/*.clj*"]
    :check {:type :forbid-requires
            :forbid-ns ["jsdom" "jsdom/**"]}
    :message "Tests that use jsdom go in `integration`."}
 
-  {:id :example-pure-tests-use-no-io-libraries
-   :files ["examples/*/test/**/unit/**/*.clj*"
+  {:id :pure-tests-use-no-io-libraries
+   :files ["modules/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/unit/**/*.clj*"
+           "modules/*/test/**/model/**/*.clj*"
            "examples/*/test/**/model/**/*.clj*"]
    :check {:type :forbid-var-usages
            :forbid ["clojure.core/slurp" "clojure.core/spit" "clojure.core/file-seq"
@@ -140,8 +138,10 @@
    :message "Unit tests and model checks do no I/O. Test the bthreads and their events, or move this test to `integration`."}
 
   ;; Finds I/O that has no name in the list above, such as I/O in the code under test.
-  {:id :example-pure-tests-do-no-io
-   :files ["examples/*/test/**/unit/**/*.clj*"
+  {:id :pure-tests-do-no-io
+   :files ["modules/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/unit/**/*.clj*"
+           "modules/*/test/**/model/**/*.clj*"
            "examples/*/test/**/model/**/*.clj*"]
    :questions
    {:does-io
@@ -154,11 +154,37 @@
      :fail [:>= 0.50]}}
    :message "Unit tests and model checks do no I/O and use no DOM, and neither does the code they call. Test the bthreads and their events, or move this test to `integration`."}
 
+  {:id :pure-tests-do-not-wait
+   :files ["modules/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/unit/**/*.clj*"
+           "modules/*/test/**/model/**/*.clj*"
+           "examples/*/test/**/model/**/*.clj*"]
+   :questions
+   {:waits-on-time
+    {:type :noul
+     :ask "Do these tests depend on real time, such as sleeping, polling or timeouts?"
+     :warn [:>= 0.50]
+     :fail [:>= 0.80]}}
+   :message "Unit tests and model checks must not wait for real time."}
+
+  {:id :integration-tests-need-their-database
+   :files ["modules/*/test/**/integration/**/*_test.clj*"
+           "examples/*/test/**/integration/**/*_test.clj*"]
+   :questions
+   {:needless-database
+    {:type :noul
+     :ask "Does this test file use a real database to test behavior that does not depend on SQL or on the database?"
+     :warn [:>= 0.50]
+     :fail [:>= 0.80]}}
+   :message "Test logic without a database, in `unit` or `model`."}
+
   ;; The environment of a model check: bthreads that stand in for what is outside the
   ;; application. `environment.state` answers its lookups. `environment.incoming` has the
   ;; events that set it to work.
   {:id :model-environment-is-separate
-   :files ["examples/*/test/**/model/**/*.clj*"
+   :files ["modules/*/test/**/model/**/*.clj*"
+           "examples/*/test/**/model/**/*.clj*"
+           "!modules/*/test/**/environment/**"
            "!examples/*/test/**/environment/**"]
    :questions
    {:writes-environment
@@ -168,18 +194,26 @@
    :message "Put bthreads that answer lookups in `*.environment.state.*`, and those that send incoming events in `*.environment.incoming.*`."}
 
   {:id :model-environment-is-state-or-incoming
-   :files ["examples/*/test/**/model/**/environment.clj*"
+   :files ["modules/*/test/**/model/**/environment.clj*"
+           "examples/*/test/**/model/**/environment.clj*"
+           "modules/*/test/**/model/**/environment/**/*.clj*"
            "examples/*/test/**/model/**/environment/**/*.clj*"
+           "!modules/*/test/**/environment/state.clj*"
            "!examples/*/test/**/environment/state.clj*"
+           "!modules/*/test/**/environment/state/**"
            "!examples/*/test/**/environment/state/**"
+           "!modules/*/test/**/environment/incoming.clj*"
            "!examples/*/test/**/environment/incoming.clj*"
+           "!modules/*/test/**/environment/incoming/**"
            "!examples/*/test/**/environment/incoming/**"]
    :check {:type :forbid-patterns
            :forbid ["\\(ns\\s+[^\\s()]+"]}
    :message "Split this into `*.environment.state.*`, which answers lookups, and `*.environment.incoming.*`, which sends the events that set the application to work."}
 
   {:id :model-incoming-events
-   :files ["examples/*/test/**/model/**/environment/incoming.clj*"
+   :files ["modules/*/test/**/model/**/environment/incoming.clj*"
+           "examples/*/test/**/model/**/environment/incoming.clj*"
+           "modules/*/test/**/model/**/environment/incoming/**/*.clj*"
            "examples/*/test/**/model/**/environment/incoming/**/*.clj*"]
    :questions
    {:lone-event
@@ -195,7 +229,9 @@
 
   ;; A lookup may have only one possible answer, so `one-answer` only warns.
   {:id :model-state-lookups
-   :files ["examples/*/test/**/model/**/environment/state.clj*"
+   :files ["modules/*/test/**/model/**/environment/state.clj*"
+           "examples/*/test/**/model/**/environment/state.clj*"
+           "modules/*/test/**/model/**/environment/state/**/*.clj*"
            "examples/*/test/**/model/**/environment/state/**/*.clj*"]
    :questions
    {:one-answer
