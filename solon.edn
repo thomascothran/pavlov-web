@@ -98,7 +98,7 @@
            "!examples/*/test/**/integration/**"]
    :check {:type :forbid-patterns
            :forbid ["\\(ns\\s+[^\\s()]+"]}
-   :message "Put this test in a `*.unit.*`, `*.model.*` or `*.integration.*` namespace. Model checks go in `model`. Tests that do I/O go in `integration`. The rest go in `unit`."}
+   :message "Put this test in a `*.unit.*`, `*.model.*` or `*.integration.*` namespace. Model checks go in `model`. Tests that do I/O or use a DOM, jsdom included, go in `integration`. The rest go in `unit`."}
 
   {:id :example-model-checks-are-in-model
    :files ["examples/*/test/**/*.clj*"
@@ -114,6 +114,21 @@
            :forbid ["clojure.core/with-redefs" "clojure.core/with-redefs-fn" "clojure.core/alter-var-root"
                     "cljs.core/with-redefs"]}
    :message "Unit tests and model checks do not redefine vars. Pass what the code needs as an argument, or test the events that the bthreads request."}
+
+  {:id :example-pure-tests-set-no-globals
+   :files ["examples/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/model/**/*.clj*"]
+   :check {:type :forbid-patterns
+           :forbid ["\\((?:set!|aset)\\s+(?:\\(\\S+\\s+)?js/[^\\s()]+"]}
+   :message "Unit tests and model checks do not replace JavaScript globals. Pass what the code needs as an argument, or move this test to `integration`."}
+
+  ;; jsdom does no I/O, but a test that needs a page is not a unit test.
+  {:id :example-pure-tests-use-no-dom
+   :files ["examples/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/model/**/*.clj*"]
+   :check {:type :forbid-requires
+           :forbid-ns ["jsdom" "jsdom/**"]}
+   :message "Tests that use jsdom go in `integration`."}
 
   {:id :example-pure-tests-use-no-io-libraries
    :files ["examples/*/test/**/unit/**/*.clj*"
@@ -131,6 +146,10 @@
    :questions
    {:does-io
     {:type :noul
-     :ask "When this file's tests run, do they perform real I/O, either themselves or in the code they call: use a database, file, network, websocket, process or a real browser? A fake made of in-memory objects is not I/O, such as a DOM from jsdom or a stubbed websocket. Answer low if the tests only use such fakes, or only pass data and events to functions, bthreads or an in-memory bprogram, even if those events describe I/O."
-     :fail [:>= 0.45]}}
-   :message "Unit tests and model checks do no I/O, and neither does the code they call. Test the bthreads and their events, or move this test to `integration`."}]}
+     :ask "When this file's tests run, do they perform real I/O, either themselves or in the code they call: use a database, file, network, websocket, process or a real browser? A fake made of in-memory objects is not I/O, such as a stubbed websocket. Answer low if the tests only use such fakes, or only pass data and events to functions, bthreads or an in-memory bprogram, even if those events describe I/O."
+     :fail [:>= 0.45]}
+    :uses-dom
+    {:type :noul
+     :ask "Do this file's tests set up or change a DOM, in a browser or with jsdom? Answer low for data that only describes DOM changes, such as events, selectors, HTML strings or hiccup."
+     :fail [:>= 0.50]}}
+   :message "Unit tests and model checks do no I/O and use no DOM, and neither does the code they call. Test the bthreads and their events, or move this test to `integration`."}]}
