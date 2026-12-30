@@ -87,4 +87,50 @@
      :ask "Do these tests depend on real time, such as sleeping, polling or timeouts?"
      :warn [:>= 0.50]
      :fail [:>= 0.80]
-     :message "Tests must not wait for real time."}}}]}
+     :message "Tests must not wait for real time."}}}
+
+  ;; Tests of the examples are sorted by kind, with a directory and a namespace
+  ;; segment for each: `unit`, `model` and `integration`.
+  {:id :example-tests-are-sorted
+   :files ["examples/*/test/**/*_test.clj*"
+           "!examples/*/test/**/unit/**"
+           "!examples/*/test/**/model/**"
+           "!examples/*/test/**/integration/**"]
+   :check {:type :forbid-patterns
+           :forbid ["\\(ns\\s+[^\\s()]+"]}
+   :message "Put this test in a `*.unit.*`, `*.model.*` or `*.integration.*` namespace. Model checks go in `model`. Tests that do I/O go in `integration`. The rest go in `unit`."}
+
+  {:id :example-model-checks-are-in-model
+   :files ["examples/*/test/**/*.clj*"
+           "!examples/*/test/**/model/**"]
+   :check {:type :forbid-requires
+           :forbid-ns ["tech.thomascothran.pavlov.model.check"]}
+   :message "Model checks go in a `*.model.*` namespace."}
+
+  {:id :example-pure-tests-redefine-nothing
+   :files ["examples/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/model/**/*.clj*"]
+   :check {:type :forbid-var-usages
+           :forbid ["clojure.core/with-redefs" "clojure.core/with-redefs-fn" "clojure.core/alter-var-root"
+                    "cljs.core/with-redefs"]}
+   :message "Unit tests and model checks do not redefine vars. Pass what the code needs as an argument, or test the events that the bthreads request."}
+
+  {:id :example-pure-tests-use-no-io-libraries
+   :files ["examples/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/model/**/*.clj*"]
+   :check {:type :forbid-var-usages
+           :forbid ["clojure.core/slurp" "clojure.core/spit" "clojure.core/file-seq"
+                    "clojure.java.io/*" "clojure.java.shell/*" "clojure.java.process/*"
+                    "next.jdbc/*" "next.jdbc.**/*"]}
+   :message "Unit tests and model checks do no I/O. Test the bthreads and their events, or move this test to `integration`."}
+
+  ;; Finds I/O that has no name in the list above, such as I/O in the code under test.
+  {:id :example-pure-tests-do-no-io
+   :files ["examples/*/test/**/unit/**/*.clj*"
+           "examples/*/test/**/model/**/*.clj*"]
+   :questions
+   {:does-io
+    {:type :noul
+     :ask "When this file's tests run, do they perform I/O, either themselves or in the code they call: use a database, file, network, websocket, process or browser DOM (jsdom counts)? Answer low if they only pass data and events to functions, bthreads or an in-memory bprogram, even if those events describe I/O."
+     :fail [:>= 0.50]}}
+   :message "Unit tests and model checks do no I/O, and neither does the code they call. Test the bthreads and their events, or move this test to `integration`."}]}
