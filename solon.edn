@@ -152,4 +152,59 @@
     {:type :noul
      :ask "Do this file's tests set up or change a DOM, in a browser or with jsdom? Answer low for data that only describes DOM changes, such as events, selectors, HTML strings or hiccup."
      :fail [:>= 0.50]}}
-   :message "Unit tests and model checks do no I/O and use no DOM, and neither does the code they call. Test the bthreads and their events, or move this test to `integration`."}]}
+   :message "Unit tests and model checks do no I/O and use no DOM, and neither does the code they call. Test the bthreads and their events, or move this test to `integration`."}
+
+  ;; The environment of a model check: bthreads that stand in for what is outside the
+  ;; application. `environment.state` answers its lookups. `environment.incoming` has the
+  ;; events that set it to work.
+  {:id :model-environment-is-separate
+   :files ["examples/*/test/**/model/**/*.clj*"
+           "!examples/*/test/**/environment/**"]
+   :questions
+   {:writes-environment
+    {:type :noul
+     :ask "Does this file build a bthread for `:environment-bthreads` in its own code, with `b/scenario`, `b/step` or a bid map, that requests clicks, messages or other incoming events, or the results of queries? Answer low if every such bthread comes from a call to another namespace, such as `customer/make-bthreads`, even if this file wraps it with a priority. An event with `:terminal true`, scenarios that end in a completion event, and bthreads that request `:invariant-violated true` do not count."
+     :fail [:>= 0.50]}}
+   :message "Put bthreads that answer lookups in `*.environment.state.*`, and those that send incoming events in `*.environment.incoming.*`."}
+
+  {:id :model-environment-is-state-or-incoming
+   :files ["examples/*/test/**/model/**/environment.clj*"
+           "examples/*/test/**/model/**/environment/**/*.clj*"
+           "!examples/*/test/**/environment/state.clj*"
+           "!examples/*/test/**/environment/state/**"
+           "!examples/*/test/**/environment/incoming.clj*"
+           "!examples/*/test/**/environment/incoming/**"]
+   :check {:type :forbid-patterns
+           :forbid ["\\(ns\\s+[^\\s()]+"]}
+   :message "Split this into `*.environment.state.*`, which answers lookups, and `*.environment.incoming.*`, which sends the events that set the application to work."}
+
+  {:id :model-incoming-events
+   :files ["examples/*/test/**/model/**/environment/incoming.clj*"
+           "examples/*/test/**/model/**/environment/incoming/**/*.clj*"]
+   :questions
+   {:lone-event
+    {:type :noul
+     :ask "Does any bthread in this file make a request with only one possible event, where the set in `:request` holds a single event? Answer low if every request is a set of several alternative events, written out or built from data."
+     :fail [:>= 0.50]
+     :message "Request a set of the events that can come in, so that the model checker tries each of them."}
+    :answers-lookups
+    {:type :noul
+     :ask "Does any bthread in this file wait on a query or lookup event, such as `:order/find`, and then request its result, such as `:order/found` or `:order/not-found`? Answer low if the bthreads only request events that begin outside, such as clicks and messages."
+     :fail [:>= 0.50]
+     :message "Bthreads that answer lookups go in `*.environment.state.*`."}}}
+
+  ;; A lookup may have only one possible answer, so `one-answer` only warns.
+  {:id :model-state-lookups
+   :files ["examples/*/test/**/model/**/environment/state.clj*"
+           "examples/*/test/**/model/**/environment/state/**/*.clj*"]
+   :questions
+   {:one-answer
+    {:type :noul
+     :ask "Does any bthread in this file always give the same single answer to a lookup that could really turn out differently, such as found or not found, or no rows, one row or many? Answer low if it requests a set of the possible answers, or if the lookup can only have one answer."
+     :warn [:>= 0.65]
+     :message "Request a set of the answers that this lookup can have, such as not found, or another number of rows."}
+    :sends-events
+    {:type :noul
+     :ask "Is the first bid of any bthread in this file a `:request`, with no `:wait-on` or `:wait-where` before it? Answer low if every bthread first waits for an event and only then makes a request."
+     :fail [:>= 0.50]
+     :message "Bthreads that send events of their own accord go in `*.environment.incoming.*`."}}}]}
