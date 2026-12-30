@@ -131,6 +131,6 @@
    :questions
    {:does-io
     {:type :noul
-     :ask "When this file's tests run, do they perform I/O, either themselves or in the code they call: use a database, file, network, websocket, process or browser DOM (jsdom counts)? Answer low if they only pass data and events to functions, bthreads or an in-memory bprogram, even if those events describe I/O."
-     :fail [:>= 0.50]}}
+     :ask "When this file's tests run, do they perform real I/O, either themselves or in the code they call: use a database, file, network, websocket, process or a real browser? A fake made of in-memory objects is not I/O, such as a DOM from jsdom or a stubbed websocket. Answer low if the tests only use such fakes, or only pass data and events to functions, bthreads or an in-memory bprogram, even if those events describe I/O."
+     :fail [:>= 0.45]}}
    :message "Unit tests and model checks do no I/O, and neither does the code they call. Test the bthreads and their events, or move this test to `integration`."}]}
