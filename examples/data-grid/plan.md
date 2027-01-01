@@ -259,7 +259,7 @@ A sketch, to be settled in this step:
                    :visible :default, :can #{:sort :filter :group :aggregate}}
                   {:name :estimate, :label "Estimate", :type :number
                    :visible :optional, :can #{:sort :filter :aggregate}}]
- :view/sort      [{:column :due :direction :asc}]
+ :view/default-sort [{:column :due :direction :asc}]
  :view/page-size {:default 25 :max 100}}
 ```
 
