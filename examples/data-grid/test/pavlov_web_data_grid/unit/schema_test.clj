@@ -1,9 +1,11 @@
 (ns pavlov-web-data-grid.unit.schema-test
   (:require [clojure.test :refer [are deftest is testing]]
             [pavlov-web-data-grid.example-queries :as example]
+            [pavlov-web-data-grid.example-results :as example-result]
             [pavlov-web-data-grid.schema :as schema]))
 
 (def conform (schema/make-conformer schema/query))
+(def valid-result? (schema/make-validator schema/result))
 
 (defn from-squint
   "What the server reads when a Squint client sends `x`. Keywords become strings,
@@ -92,3 +94,47 @@
     42
     []
     {}))
+
+(deftest every-example-result-is-valid
+  (doseq [[example-name result] example-result/all]
+    (testing example-name
+      (is (valid-result? result)))))
+
+(deftest every-example-result-answers-its-query
+  (doseq [[example-name result] example-result/all
+          :let [{:query/keys [columns group-by aggregates page-size]} (example/all example-name)
+                {:result/keys [rows]} result
+                group-columns (map :column group-by)
+                paths (for [row rows
+                            depth (range (inc (count group-by)))]
+                        (mapv row (take depth group-columns)))]]
+    (testing example-name
+      (is (<= (count rows) page-size))
+      (is (every? #(= (set (concat [:id] columns group-columns))
+                      (set (keys %)))
+                  rows))
+      (is (= (if (seq aggregates) (set paths) #{})
+             (set (map first (:result/aggregates result))))
+          "aggregates for each group on the page")
+      (is (every? #(= (count aggregates) (count (second %)))
+                  (:result/aggregates result))
+          "a value for each aggregate in the query"))))
+
+(deftest results-with-the-wrong-shape-are-invalid
+  (are [part value] (not (valid-result? (assoc example-result/normal part value)))
+    :result/rows       nil
+    ;; No ID, an ID with no value, and string keys, as Elasticsearch sends them
+    :result/rows       [{:title "Write copy"}]
+    :result/rows       [{:id nil :title "Write copy"}]
+    :result/rows       [{:id 1 "title" "Write copy"}]
+    :result/total      -1
+    :result/total      nil
+    ;; A map, a path that is not a vector, and a path with no values
+    :result/aggregates {["Website redesign"] [30]}
+    :result/aggregates [["Website redesign" [30]]]
+    :result/aggregates [[["Website redesign"]]]))
+
+(deftest a-result-needs-every-key
+  (doseq [part (keys example-result/normal)]
+    (testing part
+      (is (not (valid-result? (dissoc example-result/normal part)))))))

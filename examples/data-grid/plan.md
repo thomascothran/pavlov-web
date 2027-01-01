@@ -87,11 +87,11 @@ Website redesign                Website redesign
 
 Aggregates for a group cover the whole group, not only the rows on the page.
 
-### The query model is in the code
+### The query and result models are in the code
 
-`src/pavlov_web_data_grid/schema.clj` defines its shape, and
-`test/pavlov_web_data_grid/example_queries.cljc` explains each part. This is what
-they do not say:
+`src/pavlov_web_data_grid/schema.clj` defines their shape. `example_queries.cljc` and
+`example_results.cljc`, in `test/pavlov_web_data_grid`, explain each part. This is
+what they do not say:
 
 - **Columns.** Showing, hiding or moving a column changes the query and updates the
   page. Backends fetch only the columns they need: the visible ones, those the rows
@@ -167,22 +167,18 @@ Each step ends with its tests and Solon passing, and a review before the next.
 ### 1. Query model
 
 - [x] **Query**: the data structure every backend translates.
-- [ ] **Page**: the rows, groups, aggregates and total that a backend returns.
-- [x] Malli schema for the query (`schema.clj`), tested with data as Squint sends it.
-- [ ] Malli schema for the page.
+- [x] **Result**: the rows, total and aggregates that every backend returns.
+- [x] Malli schemas for both (`schema.clj`), with examples of each. Queries are also
+      tested as Squint sends them.
 
-A page's aggregates are a list of `[path values]` tuples. The values are in the same
-order as `:query/aggregates`, and the empty path is all matching rows:
+Rows are a plain list, even when they are grouped. The work is split:
 
-```clojure
-[[[]                          ["2027-03-01" 45]]
- [["Website redesign"]        ["2027-02-10" 30]]
- [["Website redesign" "open"] ["2027-02-10" 20]]]
-```
+- The backend sorts by the grouped columns first, and calculates the aggregates. It
+  has to, because only it sees the rows on other pages.
+- One shared function on the server turns the list into groups for every renderer.
 
-They are not a map from path to values, because Squint turns map keys into strings:
-`["Website redesign" "open"]` becomes `"Website redesign,open"`. Once the page has a
-schema and examples, this moves there too.
+Aggregates are not a map from path to values, because Squint turns map keys into
+strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
 
 ### 2. Domain events
 
@@ -237,6 +233,7 @@ could repeat or go missing between pages.
 - [ ] The query bthread, and the behaviors that cause `:grid/send`.
 - [ ] Temporary states: loading, failed, disconnected.
 - [ ] The list of columns and labels that the renderers draw from.
+- [ ] The shared function that turns rows into groups.
 - [ ] Renderer 1: a filter on each column.
 - [ ] Renderer 2: all filters in one dropdown.
 - [ ] Redraw results without replacing the input the user is typing in.

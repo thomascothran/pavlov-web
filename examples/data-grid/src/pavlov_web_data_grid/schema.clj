@@ -1,10 +1,10 @@
 (ns pavlov-web-data-grid.schema
-  "Malli schemas for the data that the browser and the server exchange. This is the
-  only namespace that requires Malli.
+  "Malli schemas for queries, which come from the browser, and results, which come
+  from a backend. This is the only namespace that requires Malli.
 
   The schemas check the shape of the data, and nothing else. They do not know which
   columns, operators or aggregates exist, because each backend decides what it
-  supports. The example queries in `test` explain what each part means."
+  supports. The example queries and results in `test` explain what each part means."
   (:require [malli.core :as m]
             [malli.transform :as mt]))
 
@@ -33,6 +33,18 @@
    [:query/page [:int {:min 1}]]
    [:query/page-size [:int {:min 1}]]])
 
+(def result
+  [:map
+   ;; {:id 1 :title "Write copy" :due "2027-01-15"}
+   [:result/rows [:vector
+                  [:map
+                   [:id :some]
+                   [::m/default [:map-of :keyword :any]]]]]
+   [:result/total [:int {:min 0}]]
+   ;; [["Website redesign" "open"] ["2027-02-10" 20]]
+   ;; The path to a group, and its values.
+   [:result/aggregates [:vector [:tuple [:vector :any] [:vector :any]]]]])
+
 (defn make-conformer
   "Return a function that takes data from a browser. It returns the data, with
   keywords in place of the strings that Squint sends, or nil if the data does not
@@ -44,3 +56,9 @@
       (let [data (decode message)]
         (when (valid? data)
           data)))))
+
+(defn make-validator
+  "Return a function that says whether data matches `schema`. Use this for results:
+  a backend must return the right shape, so nothing is converted."
+  [schema]
+  (m/validator schema))
