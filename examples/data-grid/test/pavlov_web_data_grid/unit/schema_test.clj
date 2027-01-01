@@ -110,7 +110,7 @@
                         (mapv row (take depth group-columns)))]]
     (testing example-name
       (is (<= (count rows) page-size))
-      (is (every? #(= (set (concat [:id] columns group-columns))
+      (is (every? #(= (set (concat columns group-columns))
                       (set (keys %)))
                   rows))
       (is (= (if (seq aggregates) (set paths) #{})
@@ -123,10 +123,8 @@
 (deftest results-with-the-wrong-shape-are-invalid
   (are [part value] (not (valid-result? (assoc example-result/normal part value)))
     :result/rows       nil
-    ;; No ID, an ID with no value, and string keys, as Elasticsearch sends them
-    :result/rows       [{:title "Write copy"}]
-    :result/rows       [{:id nil :title "Write copy"}]
-    :result/rows       [{:id 1 "title" "Write copy"}]
+    ;; String keys, as Elasticsearch sends them
+    :result/rows       [{"title" "Write copy"}]
     :result/total      -1
     :result/total      nil
     ;; A map, a path that is not a vector, and a path with no values

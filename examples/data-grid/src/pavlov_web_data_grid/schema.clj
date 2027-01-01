@@ -35,11 +35,8 @@
 
 (def result
   [:map
-   ;; {:id 1 :title "Write copy" :due "2027-01-15"}
-   [:result/rows [:vector
-                  [:map
-                   [:id :some]
-                   [::m/default [:map-of :keyword :any]]]]]
+   ;; {:title "Write copy" :due "2027-01-15"}
+   [:result/rows [:vector [:map-of :keyword :any]]]
    [:result/total [:int {:min 0}]]
    ;; [["Website redesign" "open"] ["2027-02-10" 20]]
    ;; The path to a group, and its values.

@@ -10,21 +10,21 @@
 
 ;; The first tasks, with no grouping or aggregates.
 (def normal
-  {;; One map for each row, in the order the user sees them. A row has its ID and the
-   ;; visible columns. Dates are ISO strings, as they are in queries.
+  {;; One map for each row, in the order the user sees them. A row has the visible
+   ;; columns. Dates are ISO strings, as they are in queries.
    :result/rows
-   [{:id 1 :title "Write copy" :project "Website redesign" :status "open" :due "2027-01-15"}
-    {:id 2 :title "Choose a host" :project "Website redesign" :status "done" :due "2027-02-10"}
+   [{:title "Write copy" :project "Website redesign" :status "open" :due "2027-01-15"}
+    {:title "Choose a host" :project "Website redesign" :status "done" :due "2027-02-10"}
     ;; This task has no due date. The value is nil, and the key is still there.
-    {:id 3 :title "Fix login" :project "Mobile app" :status "open" :due nil}]
+    {:title "Fix login" :project "Mobile app" :status "open" :due nil}]
    ;; How many rows match the query, on all pages.
    :result/total      3
    ;; The calculated values. See `aggregated`.
    :result/aggregates []})
 
 (def another-view
-  {:result/rows       [{:id 1 :name "Mobile app" :owner "Ana"}
-                       {:id 2 :name "Website redesign" :owner "Sam"}]
+  {:result/rows       [{:name "Mobile app" :owner "Ana"}
+                       {:name "Website redesign" :owner "Sam"}]
    :result/total      2
    :result/aggregates []})
 
@@ -40,9 +40,9 @@
 ;; A row also has the columns it is grouped by, even if they are not visible.
 (def grouped
   {:result/rows
-   [{:id 3 :project "Mobile app" :title "Fix login" :status "open" :due "2027-01-20"}
-    {:id 1 :project "Website redesign" :title "Write copy" :status "open" :due "2027-01-15"}
-    {:id 2 :project "Website redesign" :title "Choose a host" :status "done" :due "2027-02-10"}]
+   [{:project "Mobile app" :title "Fix login" :status "open" :due "2027-01-20"}
+    {:project "Website redesign" :title "Write copy" :status "open" :due "2027-01-15"}
+    {:project "Website redesign" :title "Choose a host" :status "done" :due "2027-02-10"}]
    :result/total      3
    :result/aggregates []})
 
@@ -59,10 +59,10 @@
 ;;       Pick fonts
 (def grouped-by-two-columns
   {:result/rows
-   [{:id 3 :project "Mobile app" :status "open" :title "Fix login" :due "2027-01-20"}
-    {:id 2 :project "Website redesign" :status "done" :title "Choose a host" :due "2027-02-10"}
-    {:id 1 :project "Website redesign" :status "open" :title "Write copy" :due "2027-01-15"}
-    {:id 4 :project "Website redesign" :status "open" :title "Pick fonts" :due "2027-01-18"}]
+   [{:project "Mobile app" :status "open" :title "Fix login" :due "2027-01-20"}
+    {:project "Website redesign" :status "done" :title "Choose a host" :due "2027-02-10"}
+    {:project "Website redesign" :status "open" :title "Write copy" :due "2027-01-15"}
+    {:project "Website redesign" :status "open" :title "Pick fonts" :due "2027-01-18"}]
    :result/total      4
    :result/aggregates []})
 
@@ -72,9 +72,9 @@
 ;; the query asked for them. The empty path means every matching row.
 (def aggregated
   {:result/rows
-   [{:id 1 :title "Write copy" :project "Website redesign" :due "2027-01-15" :estimate 5}
-    {:id 2 :title "Choose a host" :project "Website redesign" :due "2027-02-10" :estimate 2}
-    {:id 3 :title "Fix login" :project "Mobile app" :due "2027-01-20" :estimate 8}]
+   [{:title "Write copy" :project "Website redesign" :due "2027-01-15" :estimate 5}
+    {:title "Choose a host" :project "Website redesign" :due "2027-02-10" :estimate 2}
+    {:title "Fix login" :project "Mobile app" :due "2027-01-20" :estimate 8}]
    :result/total      3
    :result/aggregates [[[] ["2027-02-10" 15]]]})
 
@@ -82,10 +82,10 @@
 ;; project. A path is the same as in `:query/collapsed`.
 (def grouped-and-aggregated
   {:result/rows
-   [{:id 3 :project "Mobile app" :status "open" :title "Fix login" :due "2027-01-20" :estimate 8}
-    {:id 2 :project "Website redesign" :status "done" :title "Choose a host" :due "2027-02-10" :estimate 2}
-    {:id 1 :project "Website redesign" :status "open" :title "Write copy" :due "2027-01-15" :estimate 5}
-    {:id 4 :project "Website redesign" :status "open" :title "Pick fonts" :due "2027-01-18" :estimate 3}]
+   [{:project "Mobile app" :status "open" :title "Fix login" :due "2027-01-20" :estimate 8}
+    {:project "Website redesign" :status "done" :title "Choose a host" :due "2027-02-10" :estimate 2}
+    {:project "Website redesign" :status "open" :title "Write copy" :due "2027-01-15" :estimate 5}
+    {:project "Website redesign" :status "open" :title "Pick fonts" :due "2027-01-18" :estimate 3}]
    :result/total 4
    :result/aggregates
    [[[]                          [18]]
@@ -98,9 +98,9 @@
 ;; Page 3 of 103 tasks, with 50 on a page, so only the last 3 are left.
 (def later-page
   {:result/rows
-   [{:id 101 :title "Test signup" :project "Mobile app" :status "open" :due "2027-03-01"}
-    {:id 102 :title "Write FAQ" :project "Website redesign" :status "open" :due "2027-03-02"}
-    {:id 103 :title "Archive old site" :project "Website redesign" :status "open" :due "2027-03-05"}]
+   [{:title "Test signup" :project "Mobile app" :status "open" :due "2027-03-01"}
+    {:title "Write FAQ" :project "Website redesign" :status "open" :due "2027-03-02"}
+    {:title "Archive old site" :project "Website redesign" :status "open" :due "2027-03-05"}]
    :result/total      103
    :result/aggregates []})
 
@@ -110,8 +110,8 @@
 ;; group, so the estimates add up to more than the 8 shown here.
 (def everything
   {:result/rows
-   [{:id 51 :project "Website redesign" :status "open" :title "Plan launch party" :due "2027-01-28" :estimate 3}
-    {:id 52 :project "Website redesign" :status "open" :title "Send launch email" :due "2027-01-29" :estimate 5}]
+   [{:project "Website redesign" :status "open" :title "Plan launch party" :due "2027-01-28" :estimate 3}
+    {:project "Website redesign" :status "open" :title "Send launch email" :due "2027-01-29" :estimate 5}]
    :result/total 52
    :result/aggregates
    [[[]                          ["2027-01-30" 160]]

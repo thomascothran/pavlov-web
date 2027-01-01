@@ -94,8 +94,8 @@ Aggregates for a group cover the whole group, not only the rows on the page.
 what they do not say:
 
 - **Columns.** Showing, hiding or moving a column changes the query and updates the
-  page. Backends fetch only the columns they need: the visible ones, those the rows
-  are grouped by, and the row's ID. The server also needs a list of every column,
+  page. Backends fetch only the columns they need: the visible ones, and those
+  the rows are grouped by. The server also needs a list of every column,
   with labels, to draw the column picker. That list does not decide which queries
   are valid.
 - **Filters.** Changing a column's filter replaces its entry, and clearing it
