@@ -60,6 +60,12 @@ after the last change. A dropdown can send when the user clicks Apply.
 
 The server keeps no query between requests.
 
+### A page can have several grids
+
+Every event has a `:grid/id`, and each grid has its own query bthread. The ID is not
+the view's name, because two grids can show the same view. It is not in the query
+either, because it says where the rows go, not which rows to find.
+
 ### Grouping and aggregates are separate
 
 - **Grouping** arranges rows by one or more fields: tasks by project, then by
@@ -116,9 +122,11 @@ One event carries both. The backend already has its data source (below), so it n
 nothing else to produce a result:
 
 ```clojure
-{:type  :grid/query-requested     ; the name is settled with the other events
- :view  {...}                     ; from the server
- :query {...}}                    ; from the browser
+{:type       :grid/run-query!
+ :grid/id    "my-tasks"
+ :request-id 7
+ :view       {...}     ; from the server
+ :query      {...}}    ; from the browser
 ```
 
 So a new grid is a new piece of data, not new bthreads. The view stays on the server.
@@ -260,19 +268,24 @@ handlers.
 
 ### 3. Domain events
 
-- [ ] Events that change the query, such as columns, sort, filter, search,
-      group and page. A new filter, search, grouping or page size goes back to
-      page 1.
-- [ ] Sending, and the answers: page found, total counted, rejected, failed.
-- [ ] The events between the grid and a backend. This is the extension contract. The
-      request carries the view and the query.
-- [ ] The events between the grid and a transport.
-- [ ] A Malli schema for each event.
+- [x] Events that change the query, such as columns, sort, filter, search,
+      group and page.
+- [x] Sending the query, and rejecting it.
+- [x] The events between the grid and a backend. This is the extension contract: a
+      backend handles `:grid/run-query!`, and answers with `:grid/query-succeeded` or
+      `:grid/query-failed`. If the result has `:result/total-pending?`, then
+      `:grid/total-counted` or `:grid/total-failed` follows.
+- [x] The event that carries the drawn HTML.
+- [x] A Malli schema for each event (`schema.clj`), with examples
+      (`example_events.clj`).
+- [ ] Cancelling a request that a newer one replaces.
+- [ ] Sorting by a second column. A query can hold it, but no event asks for it yet.
 
 ### 4. Happy paths
 
 - [ ] One scenario for each: first load, sort, filter, search, group, aggregate,
       change page, change page size, clear filters.
+- [ ] A new filter, search, grouping or page size goes back to page 1.
 - [ ] A model check of the client and server bthreads together, with stand-ins for
       the user, the backend and the transport.
 
@@ -310,6 +323,8 @@ could repeat or go missing between pages.
 
 ### 7. Frontend
 
+- [ ] Turning HTML attributes into event keys: `pavlov-grid-id` arrives as
+      `:pavlov-grid-id`, and has to become `:grid/id`.
 - [ ] The query bthread, and the behaviors that cause `:grid/send`.
 - [ ] Temporary states: loading, failed, disconnected.
 - [ ] The shared function that turns rows into groups.

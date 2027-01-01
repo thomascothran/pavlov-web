@@ -62,6 +62,17 @@
    :result/estimated-total 12000
    :result/aggregates      []})
 
+;; The rows are ready, but the backend is still counting. The grid can show
+;; "Counting..." until the total arrives in an event of its own. See `total-counted`
+;; in `pavlov-web-data-grid.example-events`.
+(def filtered-by-exclusion
+  {:result/rows
+   [{:title "Write copy" :project "Website redesign" :status "open" :due "2027-01-15"}
+    {:title "Fix login" :project "Mobile app" :status "blocked" :due "2027-01-20"}]
+   :result/more?          true
+   :result/total-pending? true
+   :result/aggregates     []})
+
 ;; The rows are still a plain list. The backend puts each project's tasks next to
 ;; each other, and the drawing code adds a heading when the project changes.
 ;;
@@ -154,14 +165,15 @@
 
 ;; Every example, under the name of the query it answers.
 (def all
-  {:normal                 normal
-   :another-view           another-view
-   :searched               searched
-   :sorted                 sorted
-   :filtered               filtered
-   :grouped                grouped
-   :grouped-by-two-columns grouped-by-two-columns
-   :aggregated             aggregated
-   :grouped-and-aggregated grouped-and-aggregated
-   :later-page             later-page
-   :everything             everything})
+  {:normal                   normal
+   :another-view             another-view
+   :searched                 searched
+   :sorted                   sorted
+   :filtered                 filtered
+   :filtered-by-exclusion    filtered-by-exclusion
+   :grouped                  grouped
+   :grouped-by-two-columns   grouped-by-two-columns
+   :aggregated               aggregated
+   :grouped-and-aggregated   grouped-and-aggregated
+   :later-page               later-page
+   :everything               everything})
