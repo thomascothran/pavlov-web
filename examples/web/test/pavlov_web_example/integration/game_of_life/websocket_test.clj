@@ -1,4 +1,4 @@
-(ns pavlov-web-example.game-of-life.websocket-test
+(ns pavlov-web-example.integration.game-of-life.websocket-test
   (:require [clojure.edn :as edn]
              [clojure.test :refer [deftest is testing]]
              [pavlov-web-example.game-of-life.config :as config]

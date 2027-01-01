@@ -1,4 +1,4 @@
-(ns pavlov-web-example.routes-test
+(ns pavlov-web-example.integration.routes-test
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [pavlov-web-example.server :as server]))

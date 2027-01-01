@@ -1,4 +1,4 @@
-(ns tech.thomascothran.pavlov.web.server.ring-websocket-test
+(ns tech.thomascothran.pavlov.web.unit.server.ring-websocket-test
   (:require [clojure.edn :as edn]
             [clojure.test :refer [deftest is testing]]
             [tech.thomascothran.pavlov.bthread :as b]

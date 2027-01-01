@@ -1,4 +1,4 @@
-(ns pavlov-web-example.browser-only.websocket-test
+(ns pavlov-web-example.integration.browser-only.websocket-test
   (:require [clojure.test :refer [deftest is testing]]
             [ring.websocket]
             [tech.thomascothran.pavlov.bprogram :as bp]))

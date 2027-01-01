@@ -1,4 +1,4 @@
-(ns pavlov-web-example.client-events-test
+(ns pavlov-web-example.unit.client-events-test
   (:require [clojure.edn :as edn]
             [clojure.test :refer [deftest is]]
             [pavlov-web-example.client-events :as client-events]))

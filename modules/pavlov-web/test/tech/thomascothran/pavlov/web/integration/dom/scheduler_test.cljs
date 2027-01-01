@@ -1,4 +1,4 @@
-(ns tech.thomascothran.pavlov.web.dom.scheduler-test
+(ns tech.thomascothran.pavlov.web.integration.dom.scheduler-test
   (:require [cljs.test :refer [deftest is]]
             [tech.thomascothran.pavlov.web.dom.scheduler :as scheduler]))
 

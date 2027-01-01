@@ -1,4 +1,4 @@
-(ns tech.thomascothran.pavlov.web.server-test
+(ns tech.thomascothran.pavlov.web.integration.server-test
   (:require [cljs.test :refer [async deftest is]]
             [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.bthread :as b]

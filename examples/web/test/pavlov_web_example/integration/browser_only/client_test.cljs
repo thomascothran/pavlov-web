@@ -1,4 +1,4 @@
-(ns pavlov-web-example.browser-only.client-test
+(ns pavlov-web-example.integration.browser-only.client-test
   (:require [cljs.reader :as reader]
             [cljs.test :refer [async deftest is]]
             [pavlov-web-example.browser-only.client :as client]

@@ -1,4 +1,4 @@
-(ns tech.thomascothran.pavlov.web.fetch-test
+(ns tech.thomascothran.pavlov.web.integration.fetch-test
   (:require [cljs.test :refer [async deftest is]]
             [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.bprogram.proto :as proto]

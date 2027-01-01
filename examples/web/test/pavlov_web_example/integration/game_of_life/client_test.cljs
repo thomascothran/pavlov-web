@@ -1,4 +1,4 @@
-(ns pavlov-web-example.game-of-life.client-test
+(ns pavlov-web-example.integration.game-of-life.client-test
   (:require [cljs.test :refer [async deftest is]]
             [pavlov-web-example.game-of-life.client :as client]
             [tech.thomascothran.pavlov.bprogram :as bp]

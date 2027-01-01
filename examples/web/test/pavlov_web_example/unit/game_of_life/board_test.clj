@@ -1,4 +1,4 @@
-(ns pavlov-web-example.game-of-life.board-test
+(ns pavlov-web-example.unit.game-of-life.board-test
   (:require [clojure.test :refer [deftest is testing]]
             [pavlov-web-example.game-of-life.board :as board]
             [tech.thomascothran.pavlov.bthread :as b]))

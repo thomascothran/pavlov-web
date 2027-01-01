@@ -1,4 +1,4 @@
-(ns tech.thomascothran.pavlov.web.client.websocket-connection-test
+(ns tech.thomascothran.pavlov.web.unit.client.websocket-connection-test
   (:require [cljs.test :refer [deftest is]]
             [tech.thomascothran.pavlov.bthread :as b]
             [tech.thomascothran.pavlov.web.client.websocket-connection :as connection]

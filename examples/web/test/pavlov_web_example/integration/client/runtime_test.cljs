@@ -1,4 +1,4 @@
-(ns pavlov-web-example.client.runtime-test
+(ns pavlov-web-example.integration.client.runtime-test
   (:require [cljs.test :refer [async deftest is]]
             [tech.thomascothran.pavlov.bprogram :as bp]
             [tech.thomascothran.pavlov.bthread :as b]

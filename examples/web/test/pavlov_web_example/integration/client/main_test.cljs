@@ -1,4 +1,4 @@
-(ns pavlov-web-example.client.main-test
+(ns pavlov-web-example.integration.client.main-test
   (:require [cljs.test :refer [deftest is]]
             [pavlov-web-example.browser-only.client :as browser-only]
             [pavlov-web-example.client.main :as main]
