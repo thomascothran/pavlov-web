@@ -248,9 +248,9 @@ These come before the domain events, because at least one event carries the view
   - the label of each, and how many values each operator takes
 - [x] Examples of both, with comments.
 - [x] Malli schemas for both.
-- [ ] The first query for a view: what a user sees when they open it.
-- [ ] Checking a query against its view and data source, and rejecting what they do
-      not allow. Every example query should pass.
+- [x] The first query for a view: what a user sees when they open it (`query.clj`).
+- [x] Checking a query against its view and data source (`query.clj`). It does not
+      check the values in filters.
 
 `example_views.clj` and `example_data_sources.clj`, in `test/pavlov_web_data_grid`,
 explain each part.
@@ -290,6 +290,8 @@ handlers.
 
 ### 6. Backends
 
+- [ ] Rejecting filter values that do not fit the column's type, such as "tomorrow"
+      for a date.
 - [ ] In memory, to try the contract and to develop without a database.
 - [ ] Contract tests that every backend runs.
 - [ ] Postgres.
