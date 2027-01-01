@@ -41,7 +41,7 @@
    {:initial-state {:grid/id grid-id :request-id request-id}
     :until-where   {:grid/query-submitted {:grid/id grid-id}}}))
 
-(defn make-apply-latest-answer
+(defn make-listen-for-answers
   "Listen for the answer to each request the grid submits. Submitting a request ends the
   listener for the one before, so an old answer that arrives late is ignored."
   [grid-id]
@@ -59,5 +59,5 @@
 (defn make-bthreads
   "The bthreads for one grid. `query` is the first query, which comes with the page."
   [grid-id query]
-  {(str "submit-query:" grid-id)        (make-submit-query grid-id query)
-   (str "apply-latest-answer:" grid-id) (make-apply-latest-answer grid-id)})
+  {(str "submit-query:" grid-id)       (make-submit-query grid-id query)
+   (str "listen-for-answers:" grid-id) (make-listen-for-answers grid-id)})
