@@ -45,6 +45,9 @@
                         :pavlov.web.server/send-event
                         ::not-sent}
                       forwarded-events)]
+    ;; b/step, not b/scenario: while one event is being sent, more can be
+    ;; forwarded, the send can fail, and the connection can come back, in any
+    ;; order, so there is no sequence to tell.
     (b/step
      (fn [state event]
        (let [{:keys [unsent] :as state} (or state {:unsent [] :offline? false})
@@ -80,6 +83,18 @@
                                :event (first (:unsent state'))
                                :on-error-event-type ::not-sent}}))])))))
 
+(defn- make-server-event-received-bthread
+  "Request each event that the server sends."
+  []
+  (b/scenario
+   ;; One step, so that it still hears the server while its own request is
+   ;; blocked.
+   [(fn [{:keys [event]}]
+      {:bid (cond-> {:wait-on #{:pavlov.web.server/event-received}}
+              (= :pavlov.web.server/event-received (:type event))
+              (assoc :request #{(:event event)}))
+       :next-step :current})]))
+
 (defn make-bridged-program!
   "Compose the example browser program from app, DOM, and manager bridge bthreads.
 
@@ -98,11 +113,7 @@
                     :dom-event-redirect
                     (dom/make-dom-event-redirect-bthread)
                     :server-event-received
-                    (b/step
-                     (fn [_state event]
-                       [nil (cond-> {:wait-on #{:pavlov.web.server/event-received}}
-                              (= :pavlov.web.server/event-received (:type event))
-                              (assoc :request #{(:event event)}))]))}
+                    (make-server-event-received-bthread)}
              (seq forwarded-events)
              (assoc :forward-events
                     (make-forward-events-bthread forwarded-events

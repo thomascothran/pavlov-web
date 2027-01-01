@@ -41,6 +41,9 @@
   ([] (make-dom-op-bthread #?(:cljs #(.querySelectorAll js/document %)
                               :clj (constantly nil))))
   ([query-selector]
+   ;; b/step, not b/scenario: DOM ops and the selection of its own failure report
+   ;; can come in any order, and each is answered the same way, so there is no
+   ;; sequence to tell.
    (b/step
     (fn [_state event]
       (let [failures (when event
@@ -68,6 +71,15 @@
               k))
           (keys incoming-event))))
 
+(defn- redirected-event
+  "The semantic event that a raw DOM event's element names, or nil."
+  [dom-event-types incoming-event]
+  (let [dom-event-type (some-> incoming-event event/type)]
+    (when (contains? dom-event-types dom-event-type)
+      (when-let [semantic-type (some->> (copied-on-key incoming-event dom-event-type)
+                                        (get incoming-event))]
+        (assoc incoming-event :type semantic-type)))))
+
 (defn make-dom-event-redirect-bthread
   "Request the event named by an element's `pavlov-on-<event>` attribute when the
   raw `:dom/<event>` event occurs, with the same contents.
@@ -87,23 +99,17 @@
   ([]
    (make-dom-event-redirect-bthread (keys built-in-default-translators)))
   ([event-names]
-   (let [dom-event-types (into #{} (map #(keyword "dom" %)) event-names)]
-     (b/step (fn [_state incoming-event]
-               (let [dom-event-type (some-> incoming-event event/type)
-                     raw-dom-event? (contains? dom-event-types dom-event-type)
-                     pavlov-on-key (when raw-dom-event?
-                                     (copied-on-key incoming-event dom-event-type))
-                     pavlov-event-type (when pavlov-on-key
-                                         (get incoming-event pavlov-on-key))]
-                 [::dom-event-redirect
-                  (if (and incoming-event
-                           raw-dom-event?
-                           pavlov-event-type)
-                    {:wait-on dom-event-types
-                     :request #{(assoc incoming-event
-                                       :type
-                                       pavlov-event-type)}}
-                    {:wait-on dom-event-types})]))))))
+   (b/scenario
+    ;; One step, so that it still hears DOM events while its own request is
+    ;; blocked. If a click asks for a blocked `:save`, the next one must still
+    ;; be able to ask for `:cancel`.
+    [(fn [{:keys [event state]}]
+       (let [semantic-event (redirected-event (:dom-event-types state) event)]
+         {:bid (cond-> {:wait-on (:dom-event-types state)}
+                 semantic-event (assoc :request #{semantic-event}))
+          :next-step :current}))]
+    {:initial-state
+     {:dom-event-types (into #{} (map #(keyword "dom" %)) event-names)}})))
 
 (defn- attr-name-for-event
   [attr-prefix event-name]

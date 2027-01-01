@@ -400,6 +400,28 @@
     (is (= {:wait-on dom-event-types}
            (b/notify! bthread event-with-only-different-key)))))
 
+(deftest dom-events-are-redirected-while-an-earlier-redirect-is-blocked
+  (let [!types (atom [])
+        program (bp/make-program!
+                 {:redirect (dom/make-dom-event-redirect-bthread)
+                  :no-saving (b/scenario [{:block #{:task/save}
+                                           :wait-on #{:task/saving-allowed}}])}
+                 {:subscribers {:record (fn [event _]
+                                          (swap! !types conj (:type event)))}})]
+    (async done
+           (doseq [semantic-type [:task/save :task/cancel :task/cancel]]
+             (bp/submit-event! program {:type :dom/click
+                                        :pavlov-on-click semantic-type}))
+           (bp/submit-event! program {:type :task/saving-allowed})
+           (js/setTimeout
+            (fn []
+              (is (= [:dom/click :dom/click :task/cancel :dom/click :task/cancel
+                      :task/saving-allowed]
+                     @!types)
+                  "The blocked save neither hides later clicks nor happens late")
+              (done))
+            20))))
+
 (deftest custom-dom-events-are-redirected-when-the-bthread-knows-them
   (let [window (.-window (JSDOM. (str "<button id=\"b\" pavlov-on-pointerdown=\":task/pressed\""
                                       " pavlov-on-click=\":task/clicked\"></button>")))

@@ -135,9 +135,9 @@
   - `generation` stays in the board bthread, not here
   - repeated start while already running should be idempotent
 
-### Client-manager bthread
+### Client-manager bthreads
 
-- Constructor: `make-client-manager-bthread`
+- Constructor: `client-manager/make-bthreads`
 - Inputs:
   - `:game-of-life/client-opened`
   - `:game-of-life/client-closed`
@@ -187,7 +187,7 @@
 - `modules/pavlov-web/src/pavlov_web_example/game_of_life/game_status.cljc`
   - `make-game-status-bthread`
 - `modules/pavlov-web/src/pavlov_web_example/game_of_life/client_manager.cljc`
-  - `make-client-manager-bthread`
+  - `make-bthreads`
 - `modules/pavlov-web/src/pavlov_web_example/game_of_life/dom_ops.cljc`
   - `make-dom-ops-bthread`
   - helpers for status DOM ops, cell DOM ops, full-board snapshot DOM ops

@@ -35,11 +35,11 @@
 
 (defn make-bthreads
   []
-  {:client-manager (client-manager/make-client-manager-bthread)
-   :game-status (game-status/make-game-status-bthread)
-   :board (board/make-board-bthread config/board-height
-                                    config/board-width)
-   :dom-ops (dom-ops/make-dom-ops-bthread)})
+  (merge (client-manager/make-bthreads)
+         {:game-status (game-status/make-game-status-bthread)
+          :board (board/make-board-bthread config/board-height
+                                           config/board-width)
+          :dom-ops (dom-ops/make-dom-ops-bthread)}))
 
 (defn- runtime-key [{::keys [runtime-id start-clock? send-websocket!]}]
   [(or send-websocket! ring.websocket/send)

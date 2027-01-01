@@ -83,6 +83,8 @@
 
 (defn make-board-bthread
   [height width]
+  ;; b/step, not b/scenario: cell clicks, resets, new generations and snapshot
+  ;; requests can arrive in any order, so there is no sequence to tell.
   (b/step
    (fn [state incoming-event]
      (let [state' (or state (initial-state))]

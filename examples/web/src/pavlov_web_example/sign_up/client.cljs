@@ -41,11 +41,14 @@
 (defn- on-event
   "Bthread that requests `(f event)` each time an event of `event-type` occurs."
   [event-type f]
-  (b/step
-   (fn [_state event]
-     [nil (cond-> {:wait-on #{event-type}}
-            (= event-type (:type event))
-            (assoc :request #{(f event)}))])))
+  (b/scenario
+   [(fn [{:keys [state]}]
+      {:bid {:wait-on #{(:event-type state)}}})
+    (fn [{:keys [event state]}]
+      {:bid {:request #{((:f state) event)}}
+       :next-step :first})]
+   {:initial-state {:event-type event-type
+                    :f f}}))
 
 (defn- make-bthreads
   []

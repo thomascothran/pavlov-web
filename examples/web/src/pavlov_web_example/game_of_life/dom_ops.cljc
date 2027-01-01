@@ -97,6 +97,8 @@
 
 (defn make-dom-ops-bthread
   []
+  ;; b/step, not b/scenario: changes to the board and the status, and snapshots for
+  ;; new clients, can arrive in any order, so there is no sequence to tell.
   (b/step
    (fn [state incoming-event]
      (let [state' (merge {:running? false

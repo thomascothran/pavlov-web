@@ -24,13 +24,16 @@
 
 (defn make-bthreads []
   {:initialize-clicked->send-event
-   (b/step
-    (fn [_state event]
-      [nil (cond-> {:wait-on #{:browser-only/initialize-clicked
-                               :pavlov.web.server/event-received}}
-             (parse-client-event (unwrap-server-event event))
-             (assoc :request #{{:type :pavlov.web.server/send-event
-                                :event initialize-button-text-event}}))]))})
+   (b/scenario
+    ;; One step, because `handler` passes on only the events from the browser. A
+    ;; second step would wait for its own request, and miss the next click.
+    [(fn [{:keys [event]}]
+       {:bid (cond-> {:wait-on #{:browser-only/initialize-clicked
+                                 :pavlov.web.server/event-received}}
+               (parse-client-event (unwrap-server-event event))
+               (assoc :request #{{:type :pavlov.web.server/send-event
+                                  :event initialize-button-text-event}}))
+        :next-step :current})])})
 
 (defn handler
   [_request]

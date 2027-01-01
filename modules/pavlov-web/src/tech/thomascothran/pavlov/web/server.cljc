@@ -103,6 +103,9 @@
      :encode encode
      :decode decode})"
   [_submit-event! {:keys [send! encode !websocket]}]
+  ;; b/step, not b/scenario: the transport can connect, disconnect and reconnect at
+  ;; any time, and sends arrive in any order around that, so there is no sequence
+  ;; to tell.
   (b/step
    (fn [{:keys [connected? failure]} incoming-event]
      (let [state (case (some-> incoming-event event/type)

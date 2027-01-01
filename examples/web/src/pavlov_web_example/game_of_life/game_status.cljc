@@ -22,6 +22,8 @@
 
 (defn make-game-status-bthread
   []
+  ;; b/step, not b/scenario: start, pause, reset and tick can arrive in any order,
+  ;; so there is no sequence to tell.
   (b/step
    (fn [state incoming-event]
      (let [state' (or state {:running? false})]

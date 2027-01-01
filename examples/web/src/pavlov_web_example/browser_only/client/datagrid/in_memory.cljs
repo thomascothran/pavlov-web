@@ -173,30 +173,46 @@
   {:type :pavlov.web.dom/ops
    :ops (grid-sort-dom-ops event direction)})
 
+(defn- choose-sort
+  "The grid's next sort: the other direction if it is already sorted by this key."
+  [sorts event]
+  {:key (:pavlov-sort-key event)
+   :direction (next-sort-direction (get sorts (:pavlov-grid-id event)) event)})
+
 (defn- make-grid-sort-bthread
+  "Choose a direction for each click on a sort button. `:state` is the current
+  sort of each grid."
   []
-  (b/step (fn [sort-state event]
-            (let [sort-state' (or sort-state initial-grid-sort-state)]
-              (if-not (= :grid/sort-clicked (:type event))
-                [sort-state' {:wait-on #{:grid/sort-clicked}}]
-                (let [grid-id (:pavlov-grid-id event)
-                      previous-sort (get sort-state' grid-id)
-                      direction (next-sort-direction previous-sort event)
-                      next-sort {:key (:pavlov-sort-key event)
-                                 :direction direction}]
-                  [(assoc sort-state' grid-id next-sort)
-                    {:wait-on #{:grid/sort-clicked}
-                     :request #{(grid-sort-dom-event event direction)}}]))))))
+  (b/scenario
+   [{:wait-on #{:grid/sort-clicked}}
+    (fn [{:keys [event state]}]
+      (let [chosen (choose-sort state event)]
+        {:bid {:request #{{:type :grid/sort-chosen
+                           :direction (:direction chosen)
+                           :sort-clicked event}}}
+         :state (assoc state (:pavlov-grid-id event) chosen)
+         :next-step :first}))]
+   {:initial-state initial-grid-sort-state}))
+
+(defn- make-draw-grid-sort-bthread
+  []
+  (b/scenario
+   [{:wait-on #{:grid/sort-chosen}}
+    (fn [{:keys [event]}]
+      {:bid {:request #{(grid-sort-dom-event (:sort-clicked event)
+                                             (:direction event))}}
+       :next-step :first})]))
 
 (defn- make-grid-search-bthread
   []
-  (b/step
-   (fn [_state event]
-     [nil (cond-> {:wait-on #{:grid/search-input}}
-            (= :grid/search-input (:type event))
-            (assoc :request #{(grid-search-dom-event event)}))])))
+  (b/scenario
+   [{:wait-on #{:grid/search-input}}
+    (fn [{:keys [event]}]
+      {:bid {:request #{(grid-search-dom-event event)}}
+       :next-step :first})]))
 
 (defn make-bthreads
   []
   {:grid-search (make-grid-search-bthread)
-   :grid-sort (make-grid-sort-bthread)})
+   :grid-sort (make-grid-sort-bthread)
+   :draw-grid-sort (make-draw-grid-sort-bthread)})

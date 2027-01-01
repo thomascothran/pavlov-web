@@ -14,18 +14,25 @@
     :browser-only/reset "idle"
     (get-in event [:dom/input :value] "")))
 
+(defn- status-dom-op
+  [event]
+  {:type :pavlov.web.dom/op
+   :selector status-selector
+   :kind :set
+   :member "textContent"
+   :value (status-text event)})
+
+(defn- make-mirror-input-bthread
+  []
+  (b/scenario
+   [{:wait-on #{:browser-only/input
+                :browser-only/reset}}
+    (fn [{:keys [event]}]
+      {:bid {:request #{(status-dom-op event)}}
+       :next-step :first})]))
+
 (defn- make-page-bthreads []
-  (merge {:mirror-input
-          (b/step
-           (fn [_state event]
-             [nil (cond-> {:wait-on #{:browser-only/input
-                                      :browser-only/reset}}
-                    (#{:browser-only/input :browser-only/reset} (:type event))
-                    (assoc :request #{{:type :pavlov.web.dom/op
-                                       :selector status-selector
-                                       :kind :set
-                                       :member "textContent"
-                                       :value (status-text event)}}))]))}
+  (merge {:mirror-input (make-mirror-input-bthread)}
          (datagrid.in-memory/make-bthreads)))
 
 (defn init!

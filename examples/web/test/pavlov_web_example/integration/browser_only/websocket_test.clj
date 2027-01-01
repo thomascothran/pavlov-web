@@ -75,3 +75,18 @@
                  @!sent-payloads))
           (when (fn? (:on-close listener))
             ((:on-close listener) fake-websocket-handle 1000 "normal closure")))))))
+
+(deftest handler-answers-every-initialize-click
+  (let [!sent (atom [])]
+    (with-redefs [ring.websocket/send (fn [_websocket payload]
+                                        (swap! !sent conj payload))]
+      (let [listener (:ring.websocket/listener
+                      ((requiring-resolve websocket-handler-var) {:websocket? true}))
+            websocket {:websocket/id "fake-ws"}]
+        ((:on-open listener) websocket)
+        (dotimes [_ 4]
+          ((:on-message listener)
+           websocket
+           (pr-str {:type :browser-only/initialize-clicked})))
+        (is (= (repeat 4 (pr-str expected-initialize-dom-op-event))
+               @!sent))))))

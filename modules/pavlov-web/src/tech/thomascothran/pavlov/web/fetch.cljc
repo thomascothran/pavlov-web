@@ -135,14 +135,21 @@
       (handler {:event event
                 :on-complete! #(submit-event! (:event %))}))))
 
+(defn- fetch-request?
+  [event]
+  (and (some? event)
+       (= :pavlov.web.fetch/request (event/type event))))
+
 (defn make-fetch-bthread
   "Request correlated pending state when a Fetch request is selected.
 
    This bthread performs no IO. Register `make-fetch-handler` with
    `io/make-subscriber!` to execute requests and report outcomes."
   []
-  (b/step
-   (fn [_state request]
-     [nil (cond-> {:wait-on #{:pavlov.web.fetch/request}}
-            (and request (= :pavlov.web.fetch/request (event/type request)))
-            (assoc :request #{(pending-event request)}))])))
+  (b/scenario
+   ;; One step, so that it still hears requests while its own is blocked.
+   [(fn [{:keys [event]}]
+      {:bid (cond-> {:wait-on #{:pavlov.web.fetch/request}}
+              (fetch-request? event)
+              (assoc :request #{(pending-event event)}))
+       :next-step :current})]))

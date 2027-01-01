@@ -40,6 +40,15 @@
                         :request/id "request-123"}}}
            (b/notify! bthread request-event)))))
 
+(deftest make-fetch-bthread-hears-a-request-while-its-own-is-blocked
+  (let [bthread (fetch/make-fetch-bthread)]
+    (b/notify! bthread nil)
+    (b/notify! bthread request-event)
+    (is (= #{{:type :task-form/submit-pending
+              :request/id "request-456"}}
+           (:request (b/notify! bthread
+                                (assoc request-event :request/id "request-456")))))))
+
 (deftest fetch-subscriber-routes-requests-through-io-dispatch
   (let [!tasks (atom [])
         !calls (atom [])

@@ -1,31 +1,26 @@
 (ns pavlov-web-example.game-of-life.client-manager
+  "Bring a new client up to date: first the status, then the board."
   (:require [tech.thomascothran.pavlov.bthread :as b]))
 
-(defn- event-types
+(defn- make-get-status-for-new-client-bthread
   []
-  #{:game-of-life/client-opened
-    :game-of-life/client-closed
-    :game-of-life/status-snapshot})
+  (b/scenario
+   [{:wait-on #{:game-of-life/client-opened}}
+    (fn [{:keys [event]}]
+      {:bid {:request #{{:type :game-of-life/get-status-snapshot
+                         :client-id (:client-id event)}}}
+       :next-step :first})]))
 
-(defn make-client-manager-bthread
+(defn- make-get-board-after-status-bthread
   []
-  (b/step
-   (fn [state incoming-event]
-     (let [state' (or state {})]
-       (case (:type incoming-event)
-         nil
-         [state' {:wait-on (event-types)}]
+  (b/scenario
+   [{:wait-on #{:game-of-life/status-snapshot}}
+    (fn [{:keys [event]}]
+      {:bid {:request #{{:type :game-of-life/get-board-snapshot
+                         :client-id (:client-id event)}}}
+       :next-step :first})]))
 
-         :game-of-life/client-opened
-         [state'
-          {:wait-on (event-types)
-           :request [{:type :game-of-life/get-status-snapshot
-                      :client-id (:client-id incoming-event)}]}]
-
-         :game-of-life/status-snapshot
-         [state'
-          {:wait-on (event-types)
-           :request [{:type :game-of-life/get-board-snapshot
-                      :client-id (:client-id incoming-event)}]}]
-
-         [state' {:wait-on (event-types)}])))))
+(defn make-bthreads
+  []
+  {:get-status-for-new-client (make-get-status-for-new-client-bthread)
+   :get-board-after-status (make-get-board-after-status-bthread)})
