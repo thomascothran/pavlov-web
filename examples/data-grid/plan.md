@@ -112,7 +112,8 @@ what they do not say:
 The query says what the user is asking for. The **view** says what they can ask for,
 and where the rows come from. `:query/name` picks the view.
 
-One event carries both, and a backend needs nothing else to produce a result:
+One event carries both. The backend already has its data source (below), so it needs
+nothing else to produce a result:
 
 ```clojure
 {:type  :grid/query-requested     ; the name is settled with the other events
@@ -122,6 +123,34 @@ One event carries both, and a backend needs nothing else to produce a result:
 
 So a new grid is a new piece of data, not new bthreads. The view stays on the server.
 The browser sends only the view's name, and never learns the database type or the SQL.
+
+The view never changes while someone uses the grid. The query changes with every
+click. The server makes the first query by copying the view's defaults:
+
+| In the view (fixed) | In the query (current) |
+|---|---|
+| `:view/default-sort`: the order at first | `:query/sort`: the order now |
+| `:visible :default`: the column is shown at first | `:query/columns`: the columns shown now |
+| `:view/page-size`: the size at first, and the most allowed | `:query/page-size`: the size now |
+
+### A data source says what each type of column can do
+
+The **data source** describes a database: which operators and aggregates go with which
+types. Postgres may have `:contains` for text, while another database does not. Every
+view of the same database shares it, so it is not part of the view.
+
+The view gives a column its type, and the data source gives that type its operators:
+
+```
+view:         :title is :text
+data source:  :text can be compared with :=, :not= and :contains
+so:           a filter on the title offers =, not = and contains
+```
+
+It is used in three places: to draw the choices in a filter, to reject a query that
+uses an operator the type does not have, and by the backend, which translates each
+operator it lists. Each backend comes with a data source, which an application can
+add to.
 
 ### Backends may answer differently
 
@@ -144,9 +173,9 @@ only the contract. Each backend's own tests check its results.
 - The view says which columns exist and what can be done with each. A query that asks
   for anything else is rejected, so column names from the browser never go straight
   into a database query. Values are always parameters.
-- Each backend decides which operators and aggregates it supports, so it can add its
-  own, such as `[:contains "launch"]`, without changing shared code. It rejects those
-  it does not have.
+- The data source says which operators and aggregates each type of column has. A
+  backend can add its own, such as `[:contains "launch"]`, without changing shared
+  code. Any others are rejected.
 - Dates travel as ISO strings, because Squint does not print dates as readable
   EDN.
 - `pavlov-web-data-grid.schema` is the only namespace that requires Malli.
@@ -202,7 +231,69 @@ It uses `:result/more?` to decide whether the Next button is enabled.
 Aggregates are not a map from path to values, because Squint turns map keys into
 strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
 
-### 2. Domain events
+### 2. Views and data sources
+
+These come before the domain events, because at least one event carries the view.
+
+- [ ] The view data structure. It says:
+  - the name of its data source
+  - the base query, such as SQL, a Parquet file or an Elasticsearch index
+  - every column, with its label and type
+  - which columns can be shown, and which are shown at first
+  - which columns can be sorted, filtered, grouped and aggregated
+  - the default sort, the default page size and the largest page size
+- [ ] The data source data structure. It says:
+  - the database type, which picks the backend
+  - each column type, with its operators and aggregates
+- [ ] Parts that only one backend understands, so that a new backend can add its own.
+- [ ] Malli schemas, and examples with comments, for both, like those for queries.
+- [ ] The first query for a view: what a user sees when they open it.
+- [ ] Checking a query against its view and data source, and rejecting what they do
+      not allow.
+
+Sketches, to be settled in this step:
+
+```clojure
+{:view/name         :tasks
+ :view/data-source  :tasks-db
+ :view/source       {:sql "SELECT t.*, p.name AS project
+                           FROM tasks t JOIN projects p ON p.id = t.project_id"}
+ :view/columns      [{:name :title, :label "Title", :type :text
+                      :visible :always, :can #{:sort :filter}}
+                     {:name :due, :label "Due", :type :date
+                      :visible :default, :can #{:sort :filter :group :aggregate}}
+                     {:name :estimate, :label "Estimate", :type :number
+                      :visible :optional, :can #{:sort :filter :aggregate}}]
+ :view/default-sort [{:column :due :direction :asc}]
+ :view/page-size    {:default 25 :max 100}}
+
+{:data-source/name     :tasks-db
+ :data-source/database :postgres
+ :data-source/types
+ {:text   {:operators  [:= :not= :contains]
+           :aggregates []}
+  :date   {:operators  [:= :not= :< :<= :> :>=]
+           :aggregates [:min :max]}
+  :number {:operators  [:= :not= :< :<= :> :>=]
+           :aggregates [:min :max :sum :avg]}}}
+```
+
+A column's `:visible` is one of:
+
+- `:always`: it cannot be hidden
+- `:default`: it is shown at first, and can be hidden
+- `:optional`: it is hidden until the user adds it
+
+`:can` lists what users can do with the column. With `#{:sort :filter}`, they can sort
+and filter by the title, but not group by it.
+
+To settle: what an operator needs besides its name. `:contains` takes one value,
+`:between` two and `:blank` none, and a filter also needs a label to show.
+
+Connection details and passwords are not in either structure. They go to the IO
+handlers.
+
+### 3. Domain events
 
 - [ ] Events that change the query, such as columns, sort, filter, search,
       group and page. A new filter, search, grouping or page size goes back to
@@ -213,14 +304,14 @@ strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
 - [ ] The events between the grid and a transport.
 - [ ] A Malli schema for each event.
 
-### 3. Happy paths
+### 4. Happy paths
 
 - [ ] One scenario for each: first load, sort, filter, search, group, aggregate,
       change page, change page size, clear filters.
 - [ ] A model check of the client and server bthreads together, with stand-ins for
       the user, the backend and the transport.
 
-### 4. Sad paths
+### 5. Sad paths
 
 - [ ] No rows match.
 - [ ] The query is invalid.
@@ -231,37 +322,6 @@ strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
 - [ ] An old answer arrives after a newer request.
 - [ ] The model check proves that an old answer is never shown, and that a request
       always ends in an answer or a visible failure.
-
-### 5. Views
-
-- [ ] The view data structure. It says:
-  - the database type, which picks the backend
-  - the base query, such as SQL, a Parquet file or an Elasticsearch index
-  - every column, with its label and type
-  - which columns can be shown, and which are shown at first
-  - which columns can be sorted, filtered, grouped and aggregated
-  - the default sort, the default page size and the largest page size
-- [ ] Parts that only one backend understands, so that a new backend can add its own.
-- [ ] A Malli schema, and example views with comments, like those for queries.
-- [ ] The first query for a view: what a user sees when they open it.
-- [ ] Checking a query against its view, and rejecting what the view does not allow.
-
-A sketch, to be settled in this step:
-
-```clojure
-{:view/name      :tasks
- :view/database  :postgres
- :view/source    {:sql "SELECT t.*, p.name AS project
-                        FROM tasks t JOIN projects p ON p.id = t.project_id"}
- :view/columns   [{:name :title, :label "Title", :type :text
-                   :visible :always, :can #{:sort :filter}}
-                  {:name :due, :label "Due", :type :date
-                   :visible :default, :can #{:sort :filter :group :aggregate}}
-                  {:name :estimate, :label "Estimate", :type :number
-                   :visible :optional, :can #{:sort :filter :aggregate}}]
- :view/default-sort [{:column :due :direction :asc}]
- :view/page-size {:default 25 :max 100}}
-```
 
 ### 6. Backends
 
