@@ -334,12 +334,15 @@ handlers.
   - server: draw the result
 - [x] Sort.
 - [x] Change page.
-- [ ] One scenario for each: filter, search, group, collapse a group, aggregate,
-      change page size, clear filters, and show, hide or move a column.
+- [x] Filter a column, replace its filter, filter a second column, clear one filter, and
+      clear them all.
+- [ ] One scenario for each: search, group, collapse a group, aggregate, change page size,
+      and show, hide or move a column.
 - [ ] A total that arrives after the rows.
 - [x] Sort by a second column, and stop sorting by the first.
 - [x] A new sort goes back to page 1.
-- [ ] A new filter, search, grouping or page size goes back to page 1.
+- [x] Setting or clearing a filter goes back to page 1.
+- [ ] A new search, grouping or page size goes back to page 1.
 - [x] A model check of the client and server bthreads together, with stand-ins for the
       user and the database. Each item above adds its scenario to it.
 - [ ] A stand-in for the transport in the model check, which can deliver the answers to

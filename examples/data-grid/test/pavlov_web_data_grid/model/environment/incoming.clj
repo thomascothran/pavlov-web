@@ -16,23 +16,41 @@
   #{{:type :grid/sort-toggled :grid/id "my-tasks" :column :due}
     {:type :grid/sort-toggled :grid/id "my-tasks" :column :title}})
 
-(def ^:private changes
-  "Everything the user can change."
-  (into sorts
-        #{{:type :grid/page-selected :grid/id "my-tasks" :page 3}}))
+(def ^:private filters
+  "Two filters for one column, so the second can replace the first, and one for another."
+  #{{:type    :grid/filter-set
+     :grid/id "my-tasks"
+     :column  :status
+     :filter  [:any-of [:= "open"]]}
+    {:type    :grid/filter-set
+     :grid/id "my-tasks"
+     :column  :status
+     :filter  [:any-of [:= "blocked"]]}
+    {:type    :grid/filter-set
+     :grid/id "my-tasks"
+     :column  :due
+     :filter  [:all-of [:>= "2027-01-01"] [:< "2027-02-01"]]}})
+
+(def ^:private clears
+  #{{:type :grid/filter-cleared :grid/id "my-tasks" :column :status}
+    {:type :grid/all-filters-cleared :grid/id "my-tasks"}})
+
+(def ^:private pages
+  #{{:type :grid/page-selected :grid/id "my-tasks" :page 3}})
 
 (defn- make-clicks
-  "Two changes of any kind, such as a new page and then a sort. They can come before,
-  between or after the sends.
+  "Two changes, such as a new page and then a sort, and a third that undoes something.
+  They can come before, between or after the sends.
 
-  Only sorting needs a third, to add a column and stop sorting by the first. Three of any
-  kind would make the number of states grow with the cube of the number of changes."
+  Each click offers only what some scenario needs there: nothing can be cleared on the
+  first, and only sorting and clearing need a third. Offering everything three times would
+  make the number of states grow with the cube of the number of changes."
   []
   (b/with-priority bp/external-priority
     (b/scenario
-     [{:request changes}
-      {:request changes}
-      {:request sorts}])))
+     [{:request (into #{} cat [sorts filters pages])}
+      {:request (into #{} cat [sorts filters pages])}
+      {:request (into #{} cat [sorts clears])}])))
 
 (defn make-bthreads
   []

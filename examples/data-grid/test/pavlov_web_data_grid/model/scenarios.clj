@@ -184,6 +184,128 @@
                                              {:column :title :direction :asc}]}}}}
     {:request #{{:type ::sorting-goes-back-to-page-1-completed}}}]))
 
+;; ---------------------------------------------------------------------------
+;; Filters. The tasks grid starts with none.
+;;
+;; A map in `:wait-where` also matches a query that has more filters than it lists. So
+;; the scenarios that remove a filter compare the whole query with `:=`.
+
+(defn- make-filter-a-column
+  "The page has loaded. The user asks for open tasks, and they replace the old ones."
+  []
+  (b/scenario
+   [{:wait-where {:grid/drawn {:grid/id "my-tasks" :request-id 1}}}
+    {:wait-where {:grid/filter-set {:grid/id "my-tasks"
+                                    :column  :status
+                                    :filter  [:any-of [:= "open"]]}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id    "my-tasks"
+                   :request-id 2
+                   :query      (assoc example-queries/normal
+                                      :query/filters {:status [:any-of [:= "open"]]})}}}
+    {:wait-where {:grid/run-query!
+                  {:grid/id    "my-tasks"
+                   :request-id 2
+                   :query      {:query/filters {:status [:any-of [:= "open"]]}}}}}
+    {:wait-where {:grid/drawn {:grid/id "my-tasks" :request-id 2}}}
+    {:wait-where {:pavlov.web.dom/ops [:at [:ops 0 :selector] [:= "#my-tasks .rows"]]}}
+    {:request #{{:type ::filter-a-column-completed}}}]))
+
+(defn- make-replace-a-filter
+  "The user asks for open tasks, then for blocked ones. Only blocked is left."
+  []
+  (b/scenario
+   [{:wait-where {:grid/filter-set {:grid/id "my-tasks"
+                                    :column  :status
+                                    :filter  [:any-of [:= "open"]]}}}
+    {:wait-where {:grid/filter-set {:grid/id "my-tasks"
+                                    :column  :status
+                                    :filter  [:any-of [:= "blocked"]]}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id "my-tasks"
+                   :query   {:query/filters {:status [:any-of [:= "blocked"]]}}}}}
+    {:request #{{:type ::replace-a-filter-completed}}}]))
+
+(defn- make-filter-two-columns
+  "The user asks for open tasks that are due in January. Both go in one request."
+  []
+  (b/scenario
+   [{:wait-where {:grid/filter-set {:grid/id "my-tasks" :column :status}}}
+    {:wait-where {:grid/filter-set {:grid/id "my-tasks" :column :due}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id    "my-tasks"
+                   :request-id 1
+                   :query      {:query/filters
+                                {:status [:any-of [:= "open"]]
+                                 :due    [:all-of
+                                          [:>= "2027-01-01"]
+                                          [:< "2027-02-01"]]}}}}}
+    {:request #{{:type ::filter-two-columns-completed}}}]))
+
+(defn- make-clear-one-of-two-filters
+  "The user filters by status and due date, then clears the status. The due date stays."
+  []
+  (b/scenario
+   [{:wait-where {:grid/filter-set {:grid/id "my-tasks" :column :status}}}
+    {:wait-where {:grid/filter-set {:grid/id "my-tasks" :column :due}}}
+    {:wait-where {:grid/filter-cleared {:grid/id "my-tasks" :column :status}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  [:and
+                   {:grid/id "my-tasks"}
+                   [:at [:query]
+                    [:= (assoc example-queries/normal
+                               :query/filters {:due [:all-of
+                                                     [:>= "2027-01-01"]
+                                                     [:< "2027-02-01"]]})]]]}}
+    {:request #{{:type ::clear-one-of-two-filters-completed}}}]))
+
+(defn- make-clear-all-filters
+  "The user is looking at the open tasks that are due in January, and clears both filters
+  at once. The filtered query is sent first, because a query whose filters were cleared
+  looks the same as one that never had any."
+  []
+  (b/scenario
+   [{:wait-where {:grid/filter-set {:grid/id "my-tasks" :column :status}}}
+    {:wait-where {:grid/filter-set {:grid/id "my-tasks" :column :due}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id    "my-tasks"
+                   :request-id 1
+                   :query      {:query/filters
+                                {:status [:any-of [:= "open"]]
+                                 :due    [:all-of
+                                          [:>= "2027-01-01"]
+                                          [:< "2027-02-01"]]}}}}}
+    {:wait-where {:grid/all-filters-cleared {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  [:and
+                   {:grid/id "my-tasks" :request-id 2}
+                   [:at [:query] [:= example-queries/normal]]]}}
+    {:request #{{:type ::clear-all-filters-completed}}}]))
+
+(defn- make-filtering-goes-back-to-page-1
+  "The user is looking at page 3, and asks for open tasks. There may be only one page of
+  them, so they see page 1."
+  []
+  (b/scenario
+   [{:wait-where {:grid/page-selected {:grid/id "my-tasks" :page 3}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id "my-tasks" :request-id 1 :query {:query/page 3}}}}
+    {:wait-where {:grid/filter-set {:grid/id "my-tasks" :column :status}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id    "my-tasks"
+                   :request-id 2
+                   :query      {:query/page    1
+                                :query/filters {:status [:any-of [:= "open"]]}}}}}
+    {:request #{{:type ::filtering-goes-back-to-page-1-completed}}}]))
+
 (defn make-bthreads
   []
   {::first-load-completed             (make-first-load)
@@ -199,4 +321,11 @@
    ::stop-sorting-by-the-first-of-two-completed (make-stop-sorting-by-the-first-of-two)
 
    ::change-page-completed                 (make-change-page)
-   ::sorting-goes-back-to-page-1-completed (make-sorting-goes-back-to-page-1)})
+   ::sorting-goes-back-to-page-1-completed (make-sorting-goes-back-to-page-1)
+
+   ::filter-a-column-completed               (make-filter-a-column)
+   ::replace-a-filter-completed              (make-replace-a-filter)
+   ::filter-two-columns-completed            (make-filter-two-columns)
+   ::clear-one-of-two-filters-completed      (make-clear-one-of-two-filters)
+   ::clear-all-filters-completed             (make-clear-all-filters)
+   ::filtering-goes-back-to-page-1-completed (make-filtering-goes-back-to-page-1)})

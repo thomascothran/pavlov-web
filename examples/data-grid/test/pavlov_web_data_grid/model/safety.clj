@@ -70,15 +70,41 @@
                                          :invariant-violated true}}))
          :next-step :current}))]))
 
-(defn- make-sort-stays-in-its-grid
-  "The user only ever sorts the tasks, so the projects grid keeps its first query."
+(defn- make-changes-stay-in-their-grid
+  "The user only ever changes the tasks grid, so the projects grid keeps its first query."
   []
   (b/scenario
    [{:wait-where {:grid/query-submitted
                   [:and
                    {:grid/id "all-projects"}
-                   [:not {:query example-queries/another-view}]]}}
-    {:request #{{:type ::another-grid-was-sorted :invariant-violated true}}}]))
+                   [:not [:at [:query] [:= example-queries/another-view]]]]}}
+    {:request #{{:type ::another-grid-was-changed :invariant-violated true}}}]))
+
+(def ^:private changes-the-list
+  "What changes which tasks are listed, or their order."
+  #{:grid/sort-toggled :grid/filter-set :grid/filter-cleared :grid/all-filters-cleared})
+
+(defn- make-changing-the-list-goes-back-to-page-1
+  "Page 3 of the old list means nothing in the new one. So after such a change, page 1 is
+  the only page to submit, until the user selects another."
+  []
+  (b/scenario
+   [(fn [{:keys [event state]}]
+      (let [{:keys [type query]} event
+            changed?             (cond
+                                   (changes-the-list type)      true
+                                   (= :grid/page-selected type) false
+                                   :else                        (:changed? state))]
+        {:bid       (cond-> {:wait-where (zipmap (conj changes-the-list
+                                                       :grid/page-selected
+                                                       :grid/query-submitted)
+                                                 (repeat {:grid/id "my-tasks"}))}
+                      (and changed? query (not= 1 (:query/page query)))
+                      (assoc :request #{{:type               ::old-page-of-a-new-list
+                                         :invariant-violated true}}))
+         :state     {:changed? changed?}
+         :next-step :current}))]
+   {:initial-state {:changed? false}}))
 
 (def ^:private valid-event?
   (update-vals schema/events schema/make-validator))
@@ -102,7 +128,9 @@
    ::query-with-problems-is-not-run  (make-query-with-problems-is-not-run)
    ::result-is-drawn-once            (make-result-is-drawn-once)
    ::column-is-sorted-once           (make-column-is-sorted-once)
-   ::sort-stays-in-its-grid          (make-sort-stays-in-its-grid)
+   ::changes-stay-in-their-grid      (make-changes-stay-in-their-grid)
+
+   ::changing-the-list-goes-back-to-page-1 (make-changing-the-list-goes-back-to-page-1)
 
    ::nothing-is-submitted-until-send       (make-nothing-is-submitted-until-send)
    ::nothing-is-submitted-again-until-send (make-nothing-is-submitted-again-until-send)
