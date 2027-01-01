@@ -89,6 +89,8 @@ Aggregates for a group cover the whole group, not only the rows on the page.
 
 ### The query lists its columns
 
+`:query/name` says which table or view the grid is showing, such as `:tasks`.
+
 `:query/columns` holds the visible columns, in order. Showing, hiding or moving a
 column changes the query and updates the page. Backends fetch only the columns
 they need: the visible ones, those the rows are grouped by, and the row's ID.
@@ -193,10 +195,12 @@ Each step ends with its tests and Solon passing, and a review before the next.
 - [ ] **Page**: the rows, groups, aggregates and total that a backend returns.
 - [ ] Malli schemas for all three, tested with data as Squint sends it.
 
-A first sketch of the query, to be settled in this step:
+The query is settled. `test/pavlov_web_data_grid/example_queries.cljc` explains each
+part, and has an example of each state for the tests to use. This one has everything:
 
 ```clojure
-{:query/columns    [:title :status :due]
+{:query/name       :tasks
+ :query/columns    [:title :status :due]
  :query/search     "launch"
  :query/filters    {:status [:any-of [:= "open"] [:= "blocked"]]
                     :due    [:all-of [:< "2027-02-01"]]}
