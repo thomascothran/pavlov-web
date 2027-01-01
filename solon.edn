@@ -56,11 +56,16 @@
    :questions
    {:states-a-reason
     {:type :noul
-     :ask "Does a docstring or comment here say explicitly why this bthread uses `b/step` and not `b/scenario`? Answer low if it only says what the bthread does."}}
+     :ask "Does a docstring or comment here say explicitly why this bthread uses `b/step` and not `b/scenario`? Answer low if it only says what the bthread does."}
+    :only-a-rejected-reason
+    {:type :noul
+     :ask "Is the only reason that a comment or docstring here gives for using `b/step` that the bthread holds state, handles several types of event, or performs IO? Answer low if it gives another reason, such as events that arrive in any order so that there is no sequence of steps."}}
 
    :verdict
-   {:fail [:< :states-a-reason 0.80]}
-   :message "Use `b/scenario` unless there is a clear reason not to. Write each behavior as its own linear scenario. If this must be a `b/step`, say why in a comment or the docstring."}
+   {:fail [:or
+           [:< :states-a-reason 0.80]
+           [:>= :only-a-rejected-reason 0.40]]}
+   :message "Use `b/scenario` unless there is a clear reason not to. Write each behavior as its own linear scenario. If this must be a `b/step`, say why in a comment or the docstring. Holding state, handling several types of event, or performing IO is not a reason, because a scenario can do all of that."}
 
   {:id :rules-do-not-draw
    :files ["modules/*/src/**/*.clj*" "examples/*/src/**/*.clj*"]
