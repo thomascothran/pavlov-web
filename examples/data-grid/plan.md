@@ -246,7 +246,9 @@ Editing cells, exporting, and live updates.
 
 Each step ends with its tests and Solon passing, and a review before the next.
 
-Bthreads are tested with one model check, in `test/pavlov_web_data_grid/model`:
+Bthreads are tested with one model check for the whole grid, in
+`test/pavlov_web_data_grid/model`. Loading, sorting, filtering and the rest are checked
+together, because they can affect one another:
 
 - `scenarios` has the stories that must be possible, such as the first load. A new
   feature adds its scenarios here.
