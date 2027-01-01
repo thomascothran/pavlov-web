@@ -244,6 +244,18 @@ Editing cells, exporting, and live updates.
 
 Each step ends with its tests and Solon passing, and a review before the next.
 
+Bthreads are tested with one model check, in `test/pavlov_web_data_grid/model`:
+
+- `scenarios` has the stories that must be possible, such as the first load. A new
+  feature adds its scenarios here.
+- `safety` has what must never happen, such as applying an old answer.
+- `environment/incoming` stands in for the user, and `environment/state` for the
+  database.
+- `check_test` runs the client's and the server's bthreads with all of these.
+
+Plain functions have unit tests. Real databases, SSE and the browser have integration
+tests.
+
 ### 1. Query model
 
 - [x] **Query**: the data structure every backend translates.
@@ -319,8 +331,10 @@ handlers.
 - [ ] A total that arrives after the rows.
 - [ ] Sort by a second column, and stop sorting by the first.
 - [ ] A new filter, search, grouping or page size goes back to page 1.
-- [ ] A model check of the client and server bthreads together, with stand-ins for
-      the user, the backend and the transport.
+- [x] A model check of the client and server bthreads together, with stand-ins for the
+      user and the database. Each item above adds its scenario to it.
+- [ ] A stand-in for the transport in the model check, which can deliver the answers to
+      different requests in any order.
 
 ### 5. Sad paths
 
