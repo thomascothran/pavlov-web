@@ -62,11 +62,42 @@ The server keeps no query between requests.
 
 ### Grouping and aggregates are separate
 
-- **Grouping** arranges rows by a field: tasks by project.
+- **Grouping** arranges rows by one or more fields: tasks by project, then by
+  status.
 - **Aggregates** calculate a value: the latest due date, or the total estimate.
 
 Either works without the other. With grouping, aggregates are calculated for each
 group. Without it, they cover every row that matches.
+
+### A page counts rows, not groups
+
+A page of 25 has up to 25 tasks, however many projects they fall under. Rows are
+sorted by their groups first. A group that continues on the next page shows its
+headings again:
+
+```
+Page 1                          Page 2
+Website redesign                Website redesign
+  Open                            Open
+    tasks 1 to 25                   tasks 26 to 30
+                                  Done
+                                    tasks 31 to 50
+```
+
+Aggregates for a group cover the whole group, not only the rows on the page.
+
+### Filters nest with `:all-of` and `:any-of`
+
+These read as they would in a UI ("match all of these", "match any of these").
+For example, open tasks that are either overdue or urgent:
+
+```clojure
+[:all-of
+ [:= :status "open"]
+ [:any-of
+  [:< :due "2027-01-01"]
+  [:= :priority "urgent"]]]
+```
 
 ### Backends may answer differently
 
@@ -132,10 +163,12 @@ A first sketch of the query, to be settled in this step:
 
 ```clojure
 {:query/search     "launch"
- :query/filter     [:and
+ :query/filter     [:all-of
                     [:= :status "open"]
-                    [:>= :due "2027-01-01"]]
- :query/group-by   [:project]
+                    [:any-of
+                     [:< :due "2027-01-01"]
+                     [:= :priority "urgent"]]]
+ :query/group-by   [:project :status]
  :query/aggregates [{:op :max :field :due}
                     {:op :sum :field :estimate}]
  :query/sort       [{:field :due :direction :asc}]
@@ -145,12 +178,19 @@ A first sketch of the query, to be settled in this step:
 
 To settle:
 
-- **What does a page count when rows are grouped?** Proposal: it counts rows. Rows
-  are sorted by group first, and a group that continues on the next page shows its
-  heading again. The alternative is to count groups, and load the rows of a group
-  when it is opened.
-- Can filters be nested with `:or` and `:not`, or are they a flat list?
-- Can rows be grouped by more than one field?
+- **How does one control replace its own filter?** When the status column changes
+  from "open" to "done", something must find the old condition in the nested
+  filter. Proposal: `:query/filters`, a map from a name to a filter, where all of
+  them must match. The status column replaces only `:status`, and a filter builder
+  keeps its whole nested filter under one name.
+- **How is "not" written?** Proposal: `:none-of`, beside `:all-of` and `:any-of`.
+- **How are groups ordered, and can dates be grouped by month?** Proposal: each
+  grouping is a map, such as `{:field :due :by :month :direction :desc}`. Ordering
+  groups by an aggregate is left out at first.
+- **Which levels get aggregates?** Proposal: every level, and all matching rows:
+  for each status in a project, for each project, and overall.
+- **Does collapsing a group change the query?** Proposal: no. It adds a class that
+  hides the rows, so a page may show fewer than 25.
 
 Sorting always ends with a unique field. Otherwise, rows with the same due date
 could repeat or go missing between pages.
