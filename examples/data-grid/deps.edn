@@ -1,3 +1,5 @@
 {:paths ["src"]
- :deps {metosin/malli {:mvn/version "0.20.4"}}
+ :deps {tech.thomascothran/pavlov-web {:local/root "../../modules/pavlov-web"}
+        metosin/malli {:mvn/version "0.20.4"}
+        dev.onionpancakes/chassis {:mvn/version "1.0.365"}}
  :aliases {:test {:extra-paths ["test"]}}}

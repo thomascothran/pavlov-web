@@ -308,7 +308,7 @@ handlers.
 
 ### 4. Happy paths
 
-- [ ] First load, from `:grid/send` to the DOM ops, with a stand-in backend that
+- [x] First load, from `:grid/send` to the DOM ops, with a stand-in backend that
       answers with the example results. It needs four bthreads:
   - browser: hold the query, and submit it
   - browser: apply the answer to the latest request
@@ -325,7 +325,8 @@ handlers.
 ### 5. Sad paths
 
 - [ ] No rows match.
-- [ ] The query is invalid.
+- [ ] The query is invalid. It is already rejected, but the user is not told yet.
+- [ ] The query names a view that does not exist. Today this stops the bprogram.
 - [ ] The page is past the end, or deeper than the backend can go.
 - [ ] The database fails or takes too long.
 - [ ] The rows arrive, but the total fails.
