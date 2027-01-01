@@ -37,6 +37,8 @@
   [:map
    ;; {:title "Write copy" :due "2027-01-15"}
    [:result/rows [:vector [:map-of :keyword :any]]]
+   ;; Whether there is another page after this one.
+   [:result/more? :boolean]
    ;; Counting every matching row can be slow, so a backend can estimate the total,
    ;; or leave it out.
    [:result/total {:optional true} [:int {:min 0}]]

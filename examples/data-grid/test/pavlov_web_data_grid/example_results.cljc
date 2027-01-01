@@ -17,6 +17,8 @@
     {:title "Choose a host" :project "Website redesign" :status "done" :due "2027-02-10"}
     ;; This task has no due date. The value is nil, and the key is still there.
     {:title "Fix login" :project "Mobile app" :status "open" :due nil}]
+   ;; Whether there is another page after this one.
+   :result/more?      false
    ;; How many rows match the query, on all pages. This is optional. See `sorted` and
    ;; `filtered`.
    :result/total      3
@@ -26,29 +28,37 @@
 (def another-view
   {:result/rows       [{:name "Mobile app" :owner "Ana"}
                        {:name "Website redesign" :owner "Sam"}]
+   :result/more?      false
    :result/total      2
    :result/aggregates []})
 
 ;; No task matches the search.
 (def searched
   {:result/rows       []
+   :result/more?      false
    :result/total      0
    :result/aggregates []})
 
-;; The backend did not count the matching rows, so there is no total.
+;; The backend did not count the matching rows, so there is no total. It still says
+;; whether there is another page. To find out, it can ask for one row more than it
+;; needs.
 (def sorted
   {:result/rows
    [{:title "Write copy" :project "Website redesign" :status "open" :due "2027-01-15" :estimate 5}
     {:title "Pick fonts" :project "Website redesign" :status "open" :due "2027-01-15" :estimate 3}
     {:title "Fix login" :project "Mobile app" :status "open" :due "2027-01-20" :estimate 8}]
+   :result/more?      false
    :result/aggregates []})
 
 ;; The backend estimated the total, because counting every matching row would be slow.
 ;; It has its own key, so that an estimate is never shown as an exact number.
+;;
+;; A full page has 25 tasks. Only the first two are written out here.
 (def filtered
   {:result/rows
    [{:title "Write copy" :project "Website redesign" :status "open" :due "2027-01-15"}
     {:title "Fix login" :project "Mobile app" :status "blocked" :due "2027-01-20"}]
+   :result/more?           true
    :result/estimated-total 12000
    :result/aggregates      []})
 
@@ -61,6 +71,7 @@
    [{:project "Mobile app" :title "Fix login" :status "open" :due "2027-01-20"}
     {:project "Website redesign" :title "Write copy" :status "open" :due "2027-01-15"}
     {:project "Website redesign" :title "Choose a host" :status "done" :due "2027-02-10"}]
+   :result/more?      false
    :result/total      3
    :result/aggregates []})
 
@@ -81,6 +92,7 @@
     {:project "Website redesign" :status "done" :title "Choose a host" :due "2027-02-10"}
     {:project "Website redesign" :status "open" :title "Write copy" :due "2027-01-15"}
     {:project "Website redesign" :status "open" :title "Pick fonts" :due "2027-01-18"}]
+   :result/more?      false
    :result/total      4
    :result/aggregates []})
 
@@ -93,6 +105,7 @@
    [{:title "Write copy" :project "Website redesign" :due "2027-01-15" :estimate 5}
     {:title "Choose a host" :project "Website redesign" :due "2027-02-10" :estimate 2}
     {:title "Fix login" :project "Mobile app" :due "2027-01-20" :estimate 8}]
+   :result/more?      false
    :result/total      3
    :result/aggregates [[[] ["2027-02-10" 15]]]})
 
@@ -104,6 +117,7 @@
     {:project "Website redesign" :status "done" :title "Choose a host" :due "2027-02-10" :estimate 2}
     {:project "Website redesign" :status "open" :title "Write copy" :due "2027-01-15" :estimate 5}
     {:project "Website redesign" :status "open" :title "Pick fonts" :due "2027-01-18" :estimate 3}]
+   :result/more? false
    :result/total 4
    :result/aggregates
    [[[]                          [18]]
@@ -119,6 +133,7 @@
    [{:title "Test signup" :project "Mobile app" :status "open" :due "2027-03-01"}
     {:title "Write FAQ" :project "Website redesign" :status "open" :due "2027-03-02"}
     {:title "Archive old site" :project "Website redesign" :status "open" :due "2027-03-05"}]
+   :result/more?      false
    :result/total      103
    :result/aggregates []})
 
@@ -130,6 +145,7 @@
   {:result/rows
    [{:project "Website redesign" :status "open" :title "Plan launch party" :due "2027-01-28" :estimate 3}
     {:project "Website redesign" :status "open" :title "Send launch email" :due "2027-01-29" :estimate 5}]
+   :result/more? false
    :result/total 52
    :result/aggregates
    [[[]                          ["2027-01-30" 160]]

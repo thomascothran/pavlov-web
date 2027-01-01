@@ -102,14 +102,16 @@
 
 (deftest every-example-result-answers-its-query
   (doseq [[example-name result] example-result/all
-          :let [{:query/keys [columns group-by aggregates page-size]} (example/all example-name)
-                {:result/keys [rows]} result
+          :let [{:query/keys [columns group-by aggregates page page-size]} (example/all example-name)
+                {:result/keys [rows more? total]} result
                 group-columns (map :column group-by)
                 paths (for [row rows
                             depth (range (inc (count group-by)))]
                         (mapv row (take depth group-columns)))]]
     (testing example-name
       (is (<= (count rows) page-size))
+      (when total
+        (is (= more? (< (* page page-size) total))))
       (is (every? #(= (set (concat columns group-columns))
                       (set (keys %)))
                   rows))
@@ -125,6 +127,7 @@
     :result/rows       nil
     ;; String keys, as Elasticsearch sends them
     :result/rows       [{"title" "Write copy"}]
+    :result/more?      nil
     :result/total      -1
     :result/total      nil
     :result/estimated-total -1
@@ -133,7 +136,7 @@
     :result/aggregates [["Website redesign" [30]]]
     :result/aggregates [[["Website redesign"]]]))
 
-(deftest a-result-needs-rows-and-aggregates
-  (doseq [part [:result/rows :result/aggregates]]
+(deftest only-the-totals-are-optional
+  (doseq [part [:result/rows :result/more? :result/aggregates]]
     (testing part
       (is (not (valid-result? (dissoc example-result/normal part)))))))
