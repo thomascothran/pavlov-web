@@ -155,6 +155,7 @@ only the contract. Each backend's own tests check its results.
   the browser never reach a query unchecked. Values are always parameters.
 - Dates travel as ISO strings, because Squint does not print dates as readable
   EDN.
+- `pavlov-web-data-grid.schema` is the only namespace that requires Malli.
 - We do not plan to run Malli in the browser. JVM tests check the client
   bthreads' events against the same schemas.
 
@@ -188,12 +189,13 @@ Each step ends with its tests and Solon passing, and a review before the next.
 
 ### 1. Query model
 
-- [ ] **Grid description**: every column, with its type, its label, and whether it
+- [x] **Grid description** (`grids.clj`): every column, with its type, its label, and whether it
       can be sorted, filtered, grouped, aggregated or hidden. It belongs to the
       server, and renderers and schemas are built from it.
-- [ ] **Query**: the data structure every backend translates.
+- [x] **Query**: the data structure every backend translates.
 - [ ] **Page**: the rows, groups, aggregates and total that a backend returns.
-- [ ] Malli schemas for all three, tested with data as Squint sends it.
+- [x] Malli schema for the query (`schema.clj`), tested with data as Squint sends it.
+- [ ] Malli schema for the page.
 
 The query is settled. `test/pavlov_web_data_grid/example_queries.cljc` explains each
 part, and has an example of each state for the tests to use. This one has everything:
