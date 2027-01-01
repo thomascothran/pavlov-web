@@ -6,7 +6,8 @@
 
   Every query has every key. A part that is not in use is empty, not missing.")
 
-;; What a user sees when they first open the tasks grid.
+;; What a user sees when they first open the tasks grid. The columns, sort and page
+;; size are the defaults from the view. See `pavlov-web-data-grid.example-views`.
 (def normal
   {;; Which table or view the grid is showing.
    :query/name       :tasks
@@ -23,7 +24,7 @@
    ;; The groups whose rows are hidden. See `collapsed`.
    :query/collapsed  []
    ;; The columns to sort by, most important first. See `sorted`.
-   :query/sort       []
+   :query/sort       [{:column :due :direction :asc}]
    ;; Pages start at 1.
    :query/page       1
    :query/page-size  25})
@@ -37,7 +38,7 @@
    :query/group-by   []
    :query/aggregates []
    :query/collapsed  []
-   :query/sort       []
+   :query/sort       [{:column :name :direction :asc}]
    :query/page       1
    :query/page-size  25})
 

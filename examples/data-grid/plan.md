@@ -235,60 +235,25 @@ strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
 
 These come before the domain events, because at least one event carries the view.
 
-- [ ] The view data structure. It says:
+- [x] The view data structure. It says:
   - the name of its data source
-  - the base query, such as SQL, a Parquet file or an Elasticsearch index
+  - the base query, such as SQL or an Elasticsearch index. Only the backend reads it.
   - every column, with its label and type
   - which columns can be shown, and which are shown at first
   - which columns can be sorted, filtered, grouped and aggregated
   - the default sort, the default page size and the largest page size
-- [ ] The data source data structure. It says:
+- [x] The data source data structure. It says:
   - the database type, which picks the backend
   - each column type, with its operators and aggregates
-- [ ] Parts that only one backend understands, so that a new backend can add its own.
-- [ ] Malli schemas, and examples with comments, for both, like those for queries.
+  - the label of each, and how many values each operator takes
+- [x] Examples of both, with comments.
+- [ ] Malli schemas for both.
 - [ ] The first query for a view: what a user sees when they open it.
 - [ ] Checking a query against its view and data source, and rejecting what they do
       not allow.
 
-Sketches, to be settled in this step:
-
-```clojure
-{:view/name         :tasks
- :view/data-source  :tasks-db
- :view/source       {:sql "SELECT t.*, p.name AS project
-                           FROM tasks t JOIN projects p ON p.id = t.project_id"}
- :view/columns      [{:name :title, :label "Title", :type :text
-                      :visible :always, :can #{:sort :filter}}
-                     {:name :due, :label "Due", :type :date
-                      :visible :default, :can #{:sort :filter :group :aggregate}}
-                     {:name :estimate, :label "Estimate", :type :number
-                      :visible :optional, :can #{:sort :filter :aggregate}}]
- :view/default-sort [{:column :due :direction :asc}]
- :view/page-size    {:default 25 :max 100}}
-
-{:data-source/name     :tasks-db
- :data-source/database :postgres
- :data-source/types
- {:text   {:operators  [:= :not= :contains]
-           :aggregates []}
-  :date   {:operators  [:= :not= :< :<= :> :>=]
-           :aggregates [:min :max]}
-  :number {:operators  [:= :not= :< :<= :> :>=]
-           :aggregates [:min :max :sum :avg]}}}
-```
-
-A column's `:visible` is one of:
-
-- `:always`: it cannot be hidden
-- `:default`: it is shown at first, and can be hidden
-- `:optional`: it is hidden until the user adds it
-
-`:can` lists what users can do with the column. With `#{:sort :filter}`, they can sort
-and filter by the title, but not group by it.
-
-To settle: what an operator needs besides its name. `:contains` takes one value,
-`:between` two and `:blank` none, and a filter also needs a label to show.
+`example_views.clj` and `example_data_sources.clj`, in `test/pavlov_web_data_grid`,
+explain each part.
 
 Connection details and passwords are not in either structure. They go to the IO
 handlers.
