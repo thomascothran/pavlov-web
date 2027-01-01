@@ -95,8 +95,8 @@ Aggregates for a group cover the whole group, not only the rows on the page.
 column changes the query and updates the page. Backends fetch only the columns
 they need: the visible ones, those the rows are grouped by, and the row's ID.
 
-The grid description lists every column there is, so the server can also draw the
-column picker.
+The server also needs a list of every column there is, with labels, to draw the
+column picker. That list is for drawing. It does not decide which queries are valid.
 
 ### Filters are kept by column
 
@@ -150,9 +150,13 @@ only the contract. Each backend's own tests check its results.
 - The server conforms and validates each event from the browser before acting on
   it. An invalid event gets a rejection that the user can see.
 - Squint has no keywords, so `:due` arrives as `"due"`. Conforming restores it.
-- The query's schema is built from the grid description (below). An unknown
-  column, or an operator its type does not allow, is rejected, so column names from
-  the browser never reach a query unchecked. Values are always parameters.
+- The schemas check only shape: that a filter is `:any-of` or `:all-of` and its
+  conditions, for example. They do not know which columns, operators or aggregates
+  exist, or how many rows a page may have. The page size limit is configuration.
+- Each backend decides which columns, operators and aggregates it supports, so it
+  can add its own, such as `[:contains "launch"]`, without changing shared code. It
+  looks each one up and rejects what it does not have, so names from the browser
+  never go straight into a query. Values are always parameters.
 - Dates travel as ISO strings, because Squint does not print dates as readable
   EDN.
 - `pavlov-web-data-grid.schema` is the only namespace that requires Malli.
@@ -189,9 +193,6 @@ Each step ends with its tests and Solon passing, and a review before the next.
 
 ### 1. Query model
 
-- [x] **Grid description** (`grids.clj`): every column, with its type, its label, and whether it
-      can be sorted, filtered, grouped, aggregated or hidden. It belongs to the
-      server, and renderers and schemas are built from it.
 - [x] **Query**: the data structure every backend translates.
 - [ ] **Page**: the rows, groups, aggregates and total that a backend returns.
 - [x] Malli schema for the query (`schema.clj`), tested with data as Squint sends it.
@@ -273,6 +274,7 @@ could repeat or go missing between pages.
 
 ### 5. Backends
 
+- [ ] A configured limit on the page size.
 - [ ] In memory, to try the contract and to develop without a database.
 - [ ] Contract tests that every backend runs.
 - [ ] Postgres.
@@ -285,6 +287,7 @@ could repeat or go missing between pages.
 
 - [ ] The query bthread, and the behaviors that cause `:grid/send`.
 - [ ] Temporary states: loading, failed, disconnected.
+- [ ] The list of columns and labels that the renderers draw from.
 - [ ] Renderer 1: a filter on each column.
 - [ ] Renderer 2: all filters in one dropdown.
 - [ ] Redraw results without replacing the input the user is typing in.
