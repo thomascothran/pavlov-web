@@ -11,15 +11,16 @@
                             {:type :grid/send :grid/id "all-projects"}
                             {:type :grid/send :grid/id "asks-for-password"}}})))
 
-(defn- make-sort-clicks
-  "Three clicks are enough to take one column through its whole cycle, or to add a second
-  column and stop sorting by the first. They can come before, between or after the sends."
+(defn- make-clicks
+  "The user sorts and changes page. Three clicks are enough to add a second column and
+  stop sorting by the first, or to change page and then sort. They can come before, between or after the sends."
   []
   (b/with-priority bp/external-priority
     (b/repeat 3 {:request #{{:type :grid/sort-toggled :grid/id "my-tasks" :column :due}
-                            {:type :grid/sort-toggled :grid/id "my-tasks" :column :title}}})))
+                            {:type :grid/sort-toggled :grid/id "my-tasks" :column :title}
+                            {:type :grid/page-selected :grid/id "my-tasks" :page 3}}})))
 
 (defn make-bthreads
   []
-  {::sends       (make-sends)
-   ::sort-clicks (make-sort-clicks)})
+  {::sends  (make-sends)
+   ::clicks (make-clicks)})

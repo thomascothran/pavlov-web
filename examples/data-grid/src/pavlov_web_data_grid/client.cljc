@@ -19,8 +19,9 @@
             send?  (= :grid/send (:type event))
             state' (cond-> (update state :query query-change/change-query event)
                      send? (update :request-id inc))]
-        {:bid       (cond-> {:wait-where {:grid/sort-toggled grid
-                                          :grid/send         grid}}
+        {:bid       (cond-> {:wait-where {:grid/sort-toggled  grid
+                                          :grid/page-selected grid
+                                          :grid/send          grid}}
                       send? (assoc :request #{{:type       :grid/query-submitted
                                                :grid/id    (:grid/id state')
                                                :request-id (:request-id state')

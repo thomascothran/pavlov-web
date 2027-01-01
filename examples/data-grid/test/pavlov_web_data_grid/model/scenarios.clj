@@ -147,6 +147,43 @@
                    :query      {:query/sort [{:column :title :direction :asc}]}}}}
     {:request #{{:type ::stop-sorting-by-the-first-of-two-completed}}}]))
 
+;; ---------------------------------------------------------------------------
+;; Pages
+
+(defn- make-change-page
+  "The page has loaded. The user goes to page 3, and its tasks replace the old ones."
+  []
+  (b/scenario
+   [{:wait-where {:grid/drawn {:grid/id "my-tasks" :request-id 1}}}
+    {:wait-where {:grid/page-selected {:grid/id "my-tasks" :page 3}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id    "my-tasks"
+                   :request-id 2
+                   :query      (assoc example-queries/normal :query/page 3)}}}
+    {:wait-where {:grid/drawn {:grid/id "my-tasks" :request-id 2}}}
+    {:wait-where {:pavlov.web.dom/ops [:at [:ops 0 :selector] [:= "#my-tasks .rows"]]}}
+    {:request #{{:type ::change-page-completed}}}]))
+
+(defn- make-sorting-goes-back-to-page-1
+  "The user is looking at page 3, and clicks Title. Page 3 of the new order would be
+  unrelated tasks, so they see page 1."
+  []
+  (b/scenario
+   [{:wait-where {:grid/page-selected {:grid/id "my-tasks" :page 3}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id "my-tasks" :request-id 1 :query {:query/page 3}}}}
+    {:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :title}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id    "my-tasks"
+                   :request-id 2
+                   :query      {:query/page 1
+                                :query/sort [{:column :due :direction :asc}
+                                             {:column :title :direction :asc}]}}}}
+    {:request #{{:type ::sorting-goes-back-to-page-1-completed}}}]))
+
 (defn make-bthreads
   []
   {::first-load-completed             (make-first-load)
@@ -159,4 +196,7 @@
    ::reverse-the-sort-completed                 (make-reverse-the-sort)
    ::stop-sorting-completed                     (make-stop-sorting)
    ::reverse-the-first-of-two-sorts-completed   (make-reverse-the-first-of-two-sorts)
-   ::stop-sorting-by-the-first-of-two-completed (make-stop-sorting-by-the-first-of-two)})
+   ::stop-sorting-by-the-first-of-two-completed (make-stop-sorting-by-the-first-of-two)
+
+   ::change-page-completed                 (make-change-page)
+   ::sorting-goes-back-to-page-1-completed (make-sorting-goes-back-to-page-1)})

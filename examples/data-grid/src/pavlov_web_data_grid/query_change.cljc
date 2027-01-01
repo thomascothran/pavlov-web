@@ -16,5 +16,9 @@
   "The query after `event`. Events that do not change the query leave it as it was."
   [query event]
   (case (:type event)
-    :grid/sort-toggled (update query :query/sort toggle-sort (:column event))
+    ;; The old page number means nothing in the new order.
+    :grid/sort-toggled  (-> query
+                            (update :query/sort toggle-sort (:column event))
+                            (assoc :query/page 1))
+    :grid/page-selected (assoc query :query/page (:page event))
     query))

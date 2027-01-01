@@ -221,8 +221,9 @@ click Due         due descending, then estimate descending
 click Due         estimate descending
 ```
 
-The bthread that holds the query does this with a plain function, `toggle-sort` in
-`query_change.cljc`.
+Any of these goes back to page 1, because page 3 of a new order is unrelated rows.
+
+The bthread that holds the query does this with plain functions, in `query_change.cljc`.
 
 ### Bthreads describe IO, and handlers do it
 
@@ -330,10 +331,12 @@ handlers.
   - server: check the query, then run it or reject it
   - server: draw the result
 - [x] Sort.
+- [x] Change page.
 - [ ] One scenario for each: filter, search, group, collapse a group, aggregate,
-      change page, change page size, clear filters, and show, hide or move a column.
+      change page size, clear filters, and show, hide or move a column.
 - [ ] A total that arrives after the rows.
 - [x] Sort by a second column, and stop sorting by the first.
+- [x] A new sort goes back to page 1.
 - [ ] A new filter, search, grouping or page size goes back to page 1.
 - [x] A model check of the client and server bthreads together, with stand-ins for the
       user and the database. Each item above adds its scenario to it.
