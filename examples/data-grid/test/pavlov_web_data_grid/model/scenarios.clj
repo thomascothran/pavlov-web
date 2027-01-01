@@ -71,10 +71,92 @@
                    :problems   [{:problem :unknown-column :column :password}]}}}
     {:request #{{:type ::query-rejected-completed}}}]))
 
+;; ---------------------------------------------------------------------------
+;; Sorting. The tasks grid starts sorted by due date, ascending.
+
+(defn- make-sort-by-another-column
+  "The page has loaded. The user clicks Title, which is added after the due date, and the
+  newly sorted tasks replace the old ones."
+  []
+  (b/scenario
+   [{:wait-where {:grid/drawn {:grid/id "my-tasks" :request-id 1}}}
+    {:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :title}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id    "my-tasks"
+                   :request-id 2
+                   :query      (assoc example-queries/normal
+                                      :query/sort [{:column :due :direction :asc}
+                                                   {:column :title :direction :asc}])}}}
+    {:wait-where {:grid/run-query!
+                  {:grid/id    "my-tasks"
+                   :request-id 2
+                   :query      {:query/sort [{:column :due :direction :asc}
+                                             {:column :title :direction :asc}]}}}}
+    {:wait-where {:grid/drawn {:grid/id "my-tasks" :request-id 2}}}
+    {:wait-where {:pavlov.web.dom/ops [:at [:ops 0 :selector] [:= "#my-tasks .rows"]]}}
+    {:request #{{:type ::sort-by-another-column-completed}}}]))
+
+(defn- make-reverse-the-sort
+  "The user clicks Due, which is already ascending."
+  []
+  (b/scenario
+   [{:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :due}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id "my-tasks"
+                   :query   {:query/sort [{:column :due :direction :desc}]}}}}
+    {:request #{{:type ::reverse-the-sort-completed}}}]))
+
+(defn- make-stop-sorting
+  "The user clicks Due twice: descending, then not sorted."
+  []
+  (b/scenario
+   [{:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :due}}}
+    {:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :due}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id "my-tasks" :query {:query/sort []}}}}
+    {:request #{{:type ::stop-sorting-completed}}}]))
+
+(defn- make-reverse-the-first-of-two-sorts
+  "The user adds Title, then clicks Due. Due is reversed, and still comes first."
+  []
+  (b/scenario
+   [{:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :title}}}
+    {:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :due}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id "my-tasks"
+                   :query   {:query/sort [{:column :due :direction :desc}
+                                          {:column :title :direction :asc}]}}}}
+    {:request #{{:type ::reverse-the-first-of-two-sorts-completed}}}]))
+
+(defn- make-stop-sorting-by-the-first-of-two
+  "The user adds Title, then clicks Due twice. Only Title is left. All three clicks go in
+  one request."
+  []
+  (b/scenario
+   [{:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :title}}}
+    {:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :due}}}
+    {:wait-where {:grid/sort-toggled {:grid/id "my-tasks" :column :due}}}
+    {:wait-where {:grid/send {:grid/id "my-tasks"}}}
+    {:wait-where {:grid/query-submitted
+                  {:grid/id    "my-tasks"
+                   :request-id 1
+                   :query      {:query/sort [{:column :title :direction :asc}]}}}}
+    {:request #{{:type ::stop-sorting-by-the-first-of-two-completed}}}]))
+
 (defn make-bthreads
   []
   {::first-load-completed             (make-first-load)
    ::two-grids-on-one-page-completed  (make-two-grids-on-one-page)
    ::old-answer-comes-first-completed (make-old-answer-comes-first)
    ::old-answer-comes-last-completed  (make-old-answer-comes-last)
-   ::query-rejected-completed         (make-query-rejected)})
+   ::query-rejected-completed         (make-query-rejected)
+
+   ::sort-by-another-column-completed           (make-sort-by-another-column)
+   ::reverse-the-sort-completed                 (make-reverse-the-sort)
+   ::stop-sorting-completed                     (make-stop-sorting)
+   ::reverse-the-first-of-two-sorts-completed   (make-reverse-the-first-of-two-sorts)
+   ::stop-sorting-by-the-first-of-two-completed (make-stop-sorting-by-the-first-of-two)})

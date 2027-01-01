@@ -221,7 +221,8 @@ click Due         due descending, then estimate descending
 click Due         estimate descending
 ```
 
-A grid that should sort by one column at a time can use a different bthread.
+The bthread that holds the query does this with a plain function, `toggle-sort` in
+`query_change.cljc`.
 
 ### Bthreads describe IO, and handlers do it
 
@@ -249,6 +250,8 @@ Bthreads are tested with one model check, in `test/pavlov_web_data_grid/model`:
 - `scenarios` has the stories that must be possible, such as the first load. A new
   feature adds its scenarios here.
 - `safety` has what must never happen, such as applying an old answer.
+- `progress` has what must always happen in the end, such as submitting the query after
+  a send.
 - `environment/incoming` stands in for the user, and `environment/state` for the
   database.
 - `check_test` runs the client's and the server's bthreads with all of these.
@@ -326,10 +329,11 @@ handlers.
   - browser: apply the answer to the latest request
   - server: check the query, then run it or reject it
   - server: draw the result
-- [ ] One scenario for each: sort, filter, search, group, collapse a group, aggregate,
+- [x] Sort.
+- [ ] One scenario for each: filter, search, group, collapse a group, aggregate,
       change page, change page size, clear filters, and show, hide or move a column.
 - [ ] A total that arrives after the rows.
-- [ ] Sort by a second column, and stop sorting by the first.
+- [x] Sort by a second column, and stop sorting by the first.
 - [ ] A new filter, search, grouping or page size goes back to page 1.
 - [x] A model check of the client and server bthreads together, with stand-ins for the
       user and the database. Each item above adds its scenario to it.

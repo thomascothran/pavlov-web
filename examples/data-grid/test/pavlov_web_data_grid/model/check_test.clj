@@ -8,6 +8,7 @@
             [pavlov-web-data-grid.example-views :as example-views]
             [pavlov-web-data-grid.model.environment.incoming :as incoming]
             [pavlov-web-data-grid.model.environment.state :as state]
+            [pavlov-web-data-grid.model.progress :as progress]
             [pavlov-web-data-grid.model.safety :as safety]
             [pavlov-web-data-grid.model.scenarios :as scenarios]
             [pavlov-web-data-grid.query :as query]
@@ -27,7 +28,8 @@
             (server/make-bthreads {:views        example-views/all
                                    :data-sources example-data-sources/all
                                    :draw         table/draw})
-            scenarios)
+            scenarios
+            (progress/make-bthreads))
 
      :environment-bthreads (merge (incoming/make-bthreads) (state/make-bthreads))
      :safety-bthreads      (safety/make-bthreads)

@@ -1,6 +1,7 @@
 (ns pavlov-web-data-grid.model.safety
   "What must never happen, in any order of events."
-  (:require [pavlov-web-data-grid.schema :as schema]
+  (:require [pavlov-web-data-grid.example-queries :as example-queries]
+            [pavlov-web-data-grid.schema :as schema]
             [tech.thomascothran.pavlov.bthread :as b]))
 
 (defn- make-old-answer-is-not-applied-first
@@ -37,6 +38,48 @@
     {:wait-where {:grid/drawn {:grid/id "all-projects" :request-id 1}}}
     {:request #{{:type ::result-drawn-twice :invariant-violated true}}}]))
 
+(defn- make-nothing-is-submitted-until-send
+  "From now until the user sends, no query may be submitted."
+  []
+  (b/scenario
+   [{:wait-where {:grid/query-submitted {:grid/id "my-tasks"}}}
+    {:request #{{:type ::submitted-without-send :invariant-violated true}}}]
+   {:until-where {:grid/send {:grid/id "my-tasks"}}}))
+
+(defn- make-nothing-is-submitted-again-until-send
+  "The same, after each query that is submitted."
+  []
+  (b/scenario
+   [{:wait-where {:grid/query-submitted {:grid/id "my-tasks"}}}
+    (fn [{:keys [event]}]
+      {:bid       {:wait-where {:grid/query-submitted {:grid/id "my-tasks"}}
+                   :bthreads   {[::nothing-is-submitted-until-send (:request-id event)]
+                                (make-nothing-is-submitted-until-send)}}
+       :next-step :current})]))
+
+(defn- make-column-is-sorted-once
+  "However the user clicks, no column is in the sort twice."
+  []
+  (b/scenario
+   [{:wait-on #{:grid/query-submitted}}
+    (fn [{:keys [event]}]
+      (let [columns (map :column (get-in event [:query :query/sort]))]
+        {:bid       (cond-> {:wait-on #{:grid/query-submitted}}
+                      (not= columns (distinct columns))
+                      (assoc :request #{{:type               ::column-sorted-twice
+                                         :invariant-violated true}}))
+         :next-step :current}))]))
+
+(defn- make-sort-stays-in-its-grid
+  "The user only ever sorts the tasks, so the projects grid keeps its first query."
+  []
+  (b/scenario
+   [{:wait-where {:grid/query-submitted
+                  [:and
+                   {:grid/id "all-projects"}
+                   [:not {:query example-queries/another-view}]]}}
+    {:request #{{:type ::another-grid-was-sorted :invariant-violated true}}}]))
+
 (def ^:private valid-event?
   (update-vals schema/events schema/make-validator))
 
@@ -58,4 +101,10 @@
    ::old-answer-is-not-applied-last  (make-old-answer-is-not-applied-last)
    ::query-with-problems-is-not-run  (make-query-with-problems-is-not-run)
    ::result-is-drawn-once            (make-result-is-drawn-once)
+   ::column-is-sorted-once           (make-column-is-sorted-once)
+   ::sort-stays-in-its-grid          (make-sort-stays-in-its-grid)
+
+   ::nothing-is-submitted-until-send       (make-nothing-is-submitted-until-send)
+   ::nothing-is-submitted-again-until-send (make-nothing-is-submitted-again-until-send)
+
    ::events-match-their-schemas      (make-events-match-their-schemas)})

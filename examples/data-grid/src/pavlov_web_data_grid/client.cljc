@@ -6,23 +6,27 @@
   with the server's bthreads.
 
   Squint maps are JavaScript objects, so every map key here is a keyword or a string."
-  (:require [tech.thomascothran.pavlov.bthread :as b]))
+  (:require [pavlov-web-data-grid.query-change :as query-change]
+            [tech.thomascothran.pavlov.bthread :as b]))
 
 (defn make-submit-query
-  "Hold the grid's query, and submit it each time it is time to send."
+  "Hold the grid's query. Change it whenever the user does, and submit all of it each time
+  it is time to send."
   [grid-id query]
   (b/scenario
-   [(fn [{:keys [state]}]
-      {:bid {:wait-where {:grid/send {:grid/id (:grid/id state)}}}})
-
-    (fn [{:keys [state]}]
-      (let [state' (update state :request-id inc)]
-        {:bid       {:request #{{:type       :grid/query-submitted
-                                 :grid/id    (:grid/id state')
-                                 :request-id (:request-id state')
-                                 :query      (:query state')}}}
+   [(fn [{:keys [event state]}]
+      (let [grid   {:grid/id (:grid/id state)}
+            send?  (= :grid/send (:type event))
+            state' (cond-> (update state :query query-change/change-query event)
+                     send? (update :request-id inc))]
+        {:bid       (cond-> {:wait-where {:grid/sort-toggled grid
+                                          :grid/send         grid}}
+                      send? (assoc :request #{{:type       :grid/query-submitted
+                                               :grid/id    (:grid/id state')
+                                               :request-id (:request-id state')
+                                               :query      (:query state')}}))
          :state     state'
-         :next-step :first}))]
+         :next-step :current}))]
    {:initial-state {:grid/id grid-id :query query :request-id 0}}))
 
 (defn- make-apply-answer
