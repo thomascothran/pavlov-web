@@ -60,6 +60,12 @@ after the last change. A dropdown can send when the user clicks Apply.
 
 The server keeps no query between requests.
 
+### The first load is a query like any other
+
+The server puts the view's first query in the page's HTML, next to an empty grid. When
+the page opens, the browser sends that query. So the page does not wait for the
+database, and there is only one way to load rows.
+
 ### A page can have several grids
 
 Every event has a `:grid/id`, and each grid has its own query bthread. The ID is not
@@ -302,8 +308,15 @@ handlers.
 
 ### 4. Happy paths
 
-- [ ] One scenario for each: first load, sort, filter, search, group, aggregate,
-      change page, change page size, clear filters.
+- [ ] First load, from `:grid/send` to the DOM ops, with a stand-in backend that
+      answers with the example results. It needs four bthreads:
+  - browser: hold the query, and submit it
+  - browser: apply the answer to the latest request
+  - server: check the query, then run it or reject it
+  - server: draw the result
+- [ ] One scenario for each: sort, filter, search, group, collapse a group, aggregate,
+      change page, change page size, clear filters, and show, hide or move a column.
+- [ ] A total that arrives after the rows.
 - [ ] Sort by a second column, and stop sorting by the first.
 - [ ] A new filter, search, grouping or page size goes back to page 1.
 - [ ] A model check of the client and server bthreads together, with stand-ins for
