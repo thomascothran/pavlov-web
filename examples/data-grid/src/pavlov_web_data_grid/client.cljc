@@ -3,7 +3,9 @@
   answer. The server does the rest.
 
   Nothing here touches the browser, so these can be tested and model checked on the JVM
-  with the server's bthreads."
+  with the server's bthreads.
+
+  Squint maps are JavaScript objects, so every map key here is a keyword or a string."
   (:require [tech.thomascothran.pavlov.bthread :as b]))
 
 (defn make-submit-query
@@ -49,7 +51,7 @@
 
     (fn [{:keys [event state]}]
       {:bid       {:wait-where {:grid/query-submitted {:grid/id (:grid/id state)}}
-                   :bthreads   {[::apply-answer (:grid/id event) (:request-id event)]
+                   :bthreads   {(str "apply-answer:" (:grid/id event) ":" (:request-id event))
                                 (make-apply-answer (:grid/id event) (:request-id event))}}
        :next-step :current})]
    {:initial-state {:grid/id grid-id}}))
@@ -57,5 +59,5 @@
 (defn make-bthreads
   "The bthreads for one grid. `query` is the first query, which comes with the page."
   [grid-id query]
-  {[::submit-query grid-id]        (make-submit-query grid-id query)
-   [::apply-latest-answer grid-id] (make-apply-latest-answer grid-id)})
+  {(str "submit-query:" grid-id)        (make-submit-query grid-id query)
+   (str "apply-latest-answer:" grid-id) (make-apply-latest-answer grid-id)})
