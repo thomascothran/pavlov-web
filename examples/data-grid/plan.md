@@ -67,7 +67,8 @@ The server keeps no query between requests.
 - **Aggregates** calculate a value: the latest due date, or the total estimate.
 
 Either works without the other. With grouping, aggregates are calculated for each
-group. Without it, they cover every row that matches.
+group at every level, and for all matching rows. Without it, they cover all
+matching rows.
 
 ### A page counts rows, not groups
 
@@ -107,20 +108,30 @@ the filter of every column in the map:
 ```
 
 Changing a column's filter replaces its entry, and clearing it removes the entry.
+Hiding a column keeps its filter, and the UI shows that a hidden column is
+filtered.
 
 "Not" is an operator: `[:all-of [:not= "done"] [:not= "cancelled"]]`.
 
 Filters do not nest, and cannot say "overdue, or urgent", because those are two
 columns. We will add that only if we need it.
 
-### Collapsing a group does not change the query
+### The query lists the collapsed groups
 
-The client adds a class that hides the rows, so a page may show fewer than 25. The
-client keeps the list of collapsed groups, so that an update from the server does
-not open them again.
+`:query/collapsed` is a list of paths. Here, one whole project is collapsed, and
+only the open tasks of another:
 
-A group is identified by its path, such as `["Website redesign" "open"]`, because
-many projects have an "open" group.
+```clojure
+[["Mobile app"]
+ ["Website redesign" "open"]]
+```
+
+A path is needed because many projects have an "open" group.
+
+Collapsing a group hides its rows with a class and updates the query, but sends
+nothing. The next request carries the list, and the server draws those groups
+already collapsed. Backends ignore it, so a page may show fewer than 25 rows.
+Changing the grouping clears the list, because the old paths mean nothing then.
 
 ### Backends may answer differently
 
@@ -192,6 +203,7 @@ A first sketch of the query, to be settled in this step:
  :query/group-by   [{:column :project} {:column :status}]
  :query/aggregates [{:op :max :column :due}
                     {:op :sum :column :estimate}]
+ :query/collapsed  [["Website redesign" "open"]]
  :query/sort       [{:column :due :direction :asc}]
  :query/page       1
  :query/page-size  25}
@@ -202,15 +214,22 @@ such as `:by :month` can be added later.
 
 To settle:
 
-- **Which totals do we show when rows are grouped?** For each innermost group, for
-  each outer group, for all matching rows, or some of these?
-- **What order do groups come in?** Proposal: ascending, unless the query sorts by
-  that column, in which case the groups follow the sort.
-- **What happens to a column's filter when the column is hidden?** Proposal: it
-  stays, and the UI shows that a hidden column is filtered.
-- **How does the server know which groups are collapsed?** Proposal: the client
-  sends the list with each request, beside the query and not in it. The server
-  then draws those groups collapsed, and they never flash open.
+- **How does a page represent its aggregates?** Proposal: a list of
+  `[path values]` tuples. The values are in the same order as `:query/aggregates`,
+  and the empty path is all matching rows:
+
+  ```clojure
+  :page/aggregates
+  [[[]                          ["2027-03-01" 45]]
+   [["Website redesign"]        ["2027-02-10" 30]]
+   [["Website redesign" "open"] ["2027-02-10" 20]]]
+  ```
+
+  A map from path to values would not survive Squint, where map keys become
+  strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
+
+Groups are in ascending order, unless the query sorts by the grouped column. Then
+they follow that sort.
 
 Sorting always ends with a unique field. Otherwise, rows with the same due date
 could repeat or go missing between pages.
