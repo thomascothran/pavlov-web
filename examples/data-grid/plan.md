@@ -87,53 +87,26 @@ Website redesign                Website redesign
 
 Aggregates for a group cover the whole group, not only the rows on the page.
 
-### The query lists its columns
+### The query model is in the code
 
-`:query/name` says which table or view the grid is showing, such as `:tasks`.
+`src/pavlov_web_data_grid/schema.clj` defines its shape, and
+`test/pavlov_web_data_grid/example_queries.cljc` explains each part. This is what
+they do not say:
 
-`:query/columns` holds the visible columns, in order. Showing, hiding or moving a
-column changes the query and updates the page. Backends fetch only the columns
-they need: the visible ones, those the rows are grouped by, and the row's ID.
-
-The server also needs a list of every column there is, with labels, to draw the
-column picker. That list is for drawing. It does not decide which queries are valid.
-
-### Filters are kept by column
-
-`:query/filters` is a map from a column to its filter. The filter is a vector that
-starts with `:all-of` or `:any-of`, followed by the conditions. A row must match
-the filter of every column in the map:
-
-```clojure
-{:status [:any-of [:= "open"] [:= "blocked"]]
- :due    [:all-of [:>= "2027-01-01"] [:< "2027-02-01"]]}
-```
-
-Changing a column's filter replaces its entry, and clearing it removes the entry.
-Hiding a column keeps its filter, and the UI shows that a hidden column is
-filtered.
-
-"Not" is an operator: `[:all-of [:not= "done"] [:not= "cancelled"]]`.
-
-Filters do not nest, and cannot say "overdue, or urgent", because those are two
-columns. We will add that only if we need it.
-
-### The query lists the collapsed groups
-
-`:query/collapsed` is a list of paths. Here, one whole project is collapsed, and
-only the open tasks of another:
-
-```clojure
-[["Mobile app"]
- ["Website redesign" "open"]]
-```
-
-A path is needed because many projects have an "open" group.
-
-Collapsing a group hides its rows with a class and updates the query, but sends
-nothing. The next request carries the list, and the server draws those groups
-already collapsed. Backends ignore it, so a page may show fewer than 25 rows.
-Changing the grouping clears the list, because the old paths mean nothing then.
+- **Columns.** Showing, hiding or moving a column changes the query and updates the
+  page. Backends fetch only the columns they need: the visible ones, those the rows
+  are grouped by, and the row's ID. The server also needs a list of every column,
+  with labels, to draw the column picker. That list does not decide which queries
+  are valid.
+- **Filters.** Changing a column's filter replaces its entry, and clearing it
+  removes the entry. The UI shows when a hidden column is filtered. Filters do not
+  nest, and cannot say "overdue, or urgent", because those are two columns. We will
+  add that only if we need it.
+- **Collapsed groups.** Collapsing a group hides its rows with a class and updates
+  the query, but sends nothing. The next request carries the list, and the server
+  draws those groups already collapsed, so a page may show fewer rows than its page
+  size. Changing the grouping clears the list, because the old paths mean nothing
+  then.
 
 ### Backends may answer differently
 
@@ -198,50 +171,18 @@ Each step ends with its tests and Solon passing, and a review before the next.
 - [x] Malli schema for the query (`schema.clj`), tested with data as Squint sends it.
 - [ ] Malli schema for the page.
 
-The query is settled. `test/pavlov_web_data_grid/example_queries.cljc` explains each
-part, and has an example of each state for the tests to use. This one has everything:
+A page's aggregates are a list of `[path values]` tuples. The values are in the same
+order as `:query/aggregates`, and the empty path is all matching rows:
 
 ```clojure
-{:query/name       :tasks
- :query/columns    [:title :status :due]
- :query/search     "launch"
- :query/filters    {:status [:any-of [:= "open"] [:= "blocked"]]
-                    :due    [:all-of [:< "2027-02-01"]]}
- :query/group-by   [{:column :project} {:column :status}]
- :query/aggregates [{:op :max :column :due}
-                    {:op :sum :column :estimate}]
- :query/collapsed  [["Website redesign" "open"]]
- :query/sort       [{:column :due :direction :asc}]
- :query/page       1
- :query/page-size  25}
+[[[]                          ["2027-03-01" 45]]
+ [["Website redesign"]        ["2027-02-10" 30]]
+ [["Website redesign" "open"] ["2027-02-10" 20]]]
 ```
 
-Rows are grouped by the column's value. Each grouping is a map, so that options
-such as `:by :month` can be added later.
-
-To settle:
-
-- **How does a page represent its aggregates?** Proposal: a list of
-  `[path values]` tuples. The values are in the same order as `:query/aggregates`,
-  and the empty path is all matching rows:
-
-  ```clojure
-  :page/aggregates
-  [[[]                          ["2027-03-01" 45]]
-   [["Website redesign"]        ["2027-02-10" 30]]
-   [["Website redesign" "open"] ["2027-02-10" 20]]]
-  ```
-
-  A map from path to values would not survive Squint, where map keys become
-  strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
-
-A grouped column is sorted like any other. The only difference is that it comes
-first in the sort, which keeps each group's rows together across pages. Grouped by
-project and sorted by due date, the SQL is `ORDER BY project, due, id`. If the user
-sorts project descending, it is `ORDER BY project DESC, id`.
-
-Sorting always ends with a unique field. Otherwise, rows with the same due date
-could repeat or go missing between pages.
+They are not a map from path to values, because Squint turns map keys into strings:
+`["Website redesign" "open"]` becomes `"Website redesign,open"`. Once the page has a
+schema and examples, this moves there too.
 
 ### 2. Domain events
 
@@ -282,6 +223,14 @@ could repeat or go missing between pages.
 - [ ] Elasticsearch. By default it refuses normal paging past 10,000 rows.
 - [ ] Generated tasks to load into each, and a way to start each in development
       and CI.
+
+A grouped column is sorted like any other. The only difference is that it comes
+first in the sort, which keeps each group's rows together across pages. Grouped by
+project and sorted by due date, the SQL is `ORDER BY project, due, id`. If the user
+sorts project descending, it is `ORDER BY project DESC, id`.
+
+Sorting always ends with a unique field. Otherwise, rows with the same due date
+could repeat or go missing between pages.
 
 ### 6. Frontend
 
