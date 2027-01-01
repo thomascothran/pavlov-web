@@ -1,12 +1,57 @@
 (ns pavlov-web-data-grid.schema
-  "Malli schemas for queries, which come from the browser, and results, which come
-  from a backend. This is the only namespace that requires Malli.
+  "Malli schemas for the grid's data structures. This is the only namespace that
+  requires Malli.
+
+    data source  what a database can do
+    view         what one grid offers
+    query        what the user wants now
+    result       what the backend found
 
   The schemas check the shape of the data, and nothing else. They do not know which
-  columns, operators or aggregates exist, because each backend decides what it
-  supports. The example queries and results in `test` explain what each part means."
+  columns, operators or aggregates exist, because the view and its data
+  source say that. The examples in `test` explain what each part means."
   (:require [malli.core :as m]
             [malli.transform :as mt]))
+
+(def ^:private sorting
+  [:vector [:map
+            [:column :keyword]
+            [:direction [:enum :asc :desc]]]])
+
+(def data-source
+  [:map
+   [:data-source/name :keyword]
+   [:data-source/database :keyword]
+   [:data-source/types
+    [:map-of :keyword
+     [:map
+      ;; {:op :contains :label "contains" :arity 1}
+      [:operators [:vector [:map
+                            [:op :keyword]
+                            [:label :string]
+                            [:arity [:int {:min 0}]]]]]
+      ;; {:op :max :label "Latest"}
+      [:aggregates [:vector [:map
+                             [:op :keyword]
+                             [:label :string]]]]]]]])
+
+(def view
+  [:map
+   [:view/name :keyword]
+   [:view/data-source :keyword]
+   ;; Each backend decides what goes here.
+   [:view/source :any]
+   [:view/columns
+    [:vector [:map
+              [:name :keyword]
+              [:label :string]
+              [:type :keyword]
+              [:visible [:enum :always :default :optional]]
+              [:can [:set :keyword]]]]]
+   [:view/default-sort sorting]
+   [:view/page-size [:map
+                     [:default [:int {:min 1}]]
+                     [:max [:int {:min 1}]]]]])
 
 (def query
   [:map
@@ -27,9 +72,7 @@
                                 [:op :keyword]
                                 [:column :keyword]]]]
    [:query/collapsed [:vector [:vector :any]]]
-   [:query/sort [:vector [:map
-                          [:column :keyword]
-                          [:direction [:enum :asc :desc]]]]]
+   [:query/sort sorting]
    [:query/page [:int {:min 1}]]
    [:query/page-size [:int {:min 1}]]])
 
@@ -60,7 +103,7 @@
           data)))))
 
 (defn make-validator
-  "Return a function that says whether data matches `schema`. Use this for results:
-  a backend must return the right shape, so nothing is converted."
+  "Return a function that says whether data matches `schema`. Nothing is converted.
+  Use this for data that does not come from a browser."
   [schema]
   (m/validator schema))

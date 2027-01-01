@@ -247,10 +247,10 @@ These come before the domain events, because at least one event carries the view
   - each column type, with its operators and aggregates
   - the label of each, and how many values each operator takes
 - [x] Examples of both, with comments.
-- [ ] Malli schemas for both.
+- [x] Malli schemas for both.
 - [ ] The first query for a view: what a user sees when they open it.
 - [ ] Checking a query against its view and data source, and rejecting what they do
-      not allow.
+      not allow. Every example query should pass.
 
 `example_views.clj` and `example_data_sources.clj`, in `test/pavlov_web_data_grid`,
 explain each part.
