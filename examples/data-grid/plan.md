@@ -95,9 +95,8 @@ what they do not say:
 
 - **Columns.** Showing, hiding or moving a column changes the query and updates the
   page. Backends fetch only the columns they need: the visible ones, and those
-  the rows are grouped by. The server also needs a list of every column,
-  with labels, to draw the column picker. That list does not decide which queries
-  are valid.
+  the rows are grouped by. The view lists every column, so the server can draw the
+  column picker.
 - **Filters.** Changing a column's filter replaces its entry, and clearing it
   removes the entry. The UI shows when a hidden column is filtered. Filters do not
   nest, and cannot say "overdue, or urgent", because those are two columns. We will
@@ -107,6 +106,22 @@ what they do not say:
   draws those groups already collapsed, so a page may show fewer rows than its page
   size. Changing the grouping clears the list, because the old paths mean nothing
   then.
+
+### A view is data too
+
+The query says what the user is asking for. The **view** says what they can ask for,
+and where the rows come from. `:query/name` picks the view.
+
+One event carries both, and a backend needs nothing else to produce a result:
+
+```clojure
+{:type  :grid/query-requested     ; the name is settled with the other events
+ :view  {...}                     ; from the server
+ :query {...}}                    ; from the browser
+```
+
+So a new grid is a new piece of data, not new bthreads. The view stays on the server.
+The browser sends only the view's name, and never learns the database type or the SQL.
 
 ### Backends may answer differently
 
@@ -125,11 +140,13 @@ only the contract. Each backend's own tests check its results.
 - Squint has no keywords, so `:due` arrives as `"due"`. Conforming restores it.
 - The schemas check only shape: that a filter is `:any-of` or `:all-of` and its
   conditions, for example. They do not know which columns, operators or aggregates
-  exist, or how many rows a page may have. The page size limit is configuration.
-- Each backend decides which columns, operators and aggregates it supports, so it
-  can add its own, such as `[:contains "launch"]`, without changing shared code. It
-  looks each one up and rejects what it does not have, so names from the browser
-  never go straight into a query. Values are always parameters.
+  exist, or how many rows a page may have.
+- The view says which columns exist and what can be done with each. A query that asks
+  for anything else is rejected, so column names from the browser never go straight
+  into a database query. Values are always parameters.
+- Each backend decides which operators and aggregates it supports, so it can add its
+  own, such as `[:contains "launch"]`, without changing shared code. It rejects those
+  it does not have.
 - Dates travel as ISO strings, because Squint does not print dates as readable
   EDN.
 - `pavlov-web-data-grid.schema` is the only namespace that requires Malli.
@@ -191,7 +208,8 @@ strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
       group and page. A new filter, search, grouping or page size goes back to
       page 1.
 - [ ] Sending, and the answers: page found, total counted, rejected, failed.
-- [ ] The events between the grid and a backend. This is the extension contract.
+- [ ] The events between the grid and a backend. This is the extension contract. The
+      request carries the view and the query.
 - [ ] The events between the grid and a transport.
 - [ ] A Malli schema for each event.
 
@@ -214,9 +232,39 @@ strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
 - [ ] The model check proves that an old answer is never shown, and that a request
       always ends in an answer or a visible failure.
 
-### 5. Backends
+### 5. Views
 
-- [ ] A configured limit on the page size.
+- [ ] The view data structure. It says:
+  - the database type, which picks the backend
+  - the base query, such as SQL, a Parquet file or an Elasticsearch index
+  - every column, with its label and type
+  - which columns can be shown, and which are shown at first
+  - which columns can be sorted, filtered, grouped and aggregated
+  - the default sort, the default page size and the largest page size
+- [ ] Parts that only one backend understands, so that a new backend can add its own.
+- [ ] A Malli schema, and example views with comments, like those for queries.
+- [ ] The first query for a view: what a user sees when they open it.
+- [ ] Checking a query against its view, and rejecting what the view does not allow.
+
+A sketch, to be settled in this step:
+
+```clojure
+{:view/name      :tasks
+ :view/database  :postgres
+ :view/source    {:sql "SELECT t.*, p.name AS project
+                        FROM tasks t JOIN projects p ON p.id = t.project_id"}
+ :view/columns   [{:name :title, :label "Title", :type :text
+                   :visible :always, :can #{:sort :filter}}
+                  {:name :due, :label "Due", :type :date
+                   :visible :default, :can #{:sort :filter :group :aggregate}}
+                  {:name :estimate, :label "Estimate", :type :number
+                   :visible :optional, :can #{:sort :filter :aggregate}}]
+ :view/sort      [{:column :due :direction :asc}]
+ :view/page-size {:default 25 :max 100}}
+```
+
+### 6. Backends
+
 - [ ] In memory, to try the contract and to develop without a database.
 - [ ] Contract tests that every backend runs.
 - [ ] Postgres.
@@ -233,11 +281,10 @@ sorts project descending, it is `ORDER BY project DESC, id`.
 Sorting always ends with a unique field. Otherwise, rows with the same due date
 could repeat or go missing between pages.
 
-### 6. Frontend
+### 7. Frontend
 
 - [ ] The query bthread, and the behaviors that cause `:grid/send`.
 - [ ] Temporary states: loading, failed, disconnected.
-- [ ] The list of columns and labels that the renderers draw from.
 - [ ] The shared function that turns rows into groups.
 - [ ] Renderer 1: a filter on each column.
 - [ ] Renderer 2: all filters in one dropdown.
@@ -246,7 +293,7 @@ could repeat or go missing between pages.
       reach only direct members of an element, and setting `className` replaces
       every class. Proposal: let an op's `:member` be a path in `pavlov-web`.
 
-### 7. SSE bridge
+### 8. SSE bridge
 
 - [ ] Server: run a bprogram for each request, send each answer as it is ready,
       then close. Rows can arrive before a slow total.
@@ -260,7 +307,7 @@ could repeat or go missing between pages.
       can be swapped in. Show that with a test.
 - [ ] Browser tests of both UIs.
 
-### 8. Style
+### 9. Style
 
 - [ ] Stable class names, and CSS custom properties for the theme.
 - [ ] Two themes that differ only in CSS.
