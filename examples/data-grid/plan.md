@@ -15,8 +15,8 @@ These hold for every step.
 3. **Any backend.** A backend is an extension made of bthreads. We ship Postgres,
    DuckDB (its own tables, and Parquet files) and Elasticsearch.
 4. **The frontend does not know the database.** One query data structure holds
-   the sort, filter, grouping, aggregates, global search, page, page size and so
-   on. Every backend translates that structure into its own queries.
+   the columns, sort, filter, grouping, aggregates, global search, page, page size
+   and so on. Every backend translates that structure into its own queries.
 5. **Any UI.** For example, one UI has a filter on each column, and another has
    all the filters in one dropdown.
 6. **Any transport.** The default is SSE: the server sends its response, then
@@ -38,7 +38,7 @@ A UI is therefore a server-side renderer. Its HTML names the events that the
 controls cause, so the client program is the same for every UI:
 
 ```html
-<button pavlov-on-click=":grid/sort-toggled" pavlov-field="due">Due</button>
+<button pavlov-on-click=":grid/sort-toggled" pavlov-column="due">Due</button>
 ```
 
 Renderers are separate from the bthreads that decide what happens.
@@ -50,8 +50,8 @@ When it gets the send event, it requests the page with the whole query. Because
 every request has the whole query, two quick changes cannot lose one another:
 
 ```
-:grid/sort-toggled  {:field :due}              query now sorts by due
-:grid/filter-set    {:field :status ...}       query now sorts and filters
+:grid/sort-toggled  {:column :due}             query now sorts by due
+:grid/filter-set    {:column :status ...}      query now sorts and filters
 :grid/send                                     both are sent
 ```
 
@@ -86,18 +86,41 @@ Website redesign                Website redesign
 
 Aggregates for a group cover the whole group, not only the rows on the page.
 
-### Filters nest with `:all-of` and `:any-of`
+### The query lists its columns
 
-These read as they would in a UI ("match all of these", "match any of these").
-For example, open tasks that are either overdue or urgent:
+`:query/columns` holds the visible columns, in order. Showing, hiding or moving a
+column changes the query and updates the page. Backends fetch only the columns
+they need: the visible ones, those the rows are grouped by, and the row's ID.
+
+The grid description lists every column there is, so the server can also draw the
+column picker.
+
+### Filters are kept by column
+
+`:query/filters` is a map from a column to its filter. The filter is a vector that
+starts with `:all-of` or `:any-of`, followed by the conditions. A row must match
+the filter of every column in the map:
 
 ```clojure
-[:all-of
- [:= :status "open"]
- [:any-of
-  [:< :due "2027-01-01"]
-  [:= :priority "urgent"]]]
+{:status [:any-of [:= "open"] [:= "blocked"]]
+ :due    [:all-of [:>= "2027-01-01"] [:< "2027-02-01"]]}
 ```
+
+Changing a column's filter replaces its entry, and clearing it removes the entry.
+
+"Not" is an operator: `[:all-of [:not= "done"] [:not= "cancelled"]]`.
+
+Filters do not nest, and cannot say "overdue, or urgent", because those are two
+columns. We will add that only if we need it.
+
+### Collapsing a group does not change the query
+
+The client adds a class that hides the rows, so a page may show fewer than 25. The
+client keeps the list of collapsed groups, so that an update from the server does
+not open them again.
+
+A group is identified by its path, such as `["Website redesign" "open"]`, because
+many projects have an "open" group.
 
 ### Backends may answer differently
 
@@ -115,7 +138,7 @@ only the contract. Each backend's own tests check its results.
   it. An invalid event gets a rejection that the user can see.
 - Squint has no keywords, so `:due` arrives as `"due"`. Conforming restores it.
 - The query's schema is built from the grid description (below). An unknown
-  field, or an operator its type does not allow, is rejected, so field names from
+  column, or an operator its type does not allow, is rejected, so column names from
   the browser never reach a query unchecked. Values are always parameters.
 - Dates travel as ISO strings, because Squint does not print dates as readable
   EDN.
@@ -152,8 +175,8 @@ Each step ends with its tests and Solon passing, and a review before the next.
 
 ### 1. Query model
 
-- [ ] **Grid description**: the fields, with their types, labels, and whether
-      each can be sorted, filtered, grouped or aggregated. It belongs to the
+- [ ] **Grid description**: every column, with its type, its label, and whether it
+      can be sorted, filtered, grouped, aggregated or hidden. It belongs to the
       server, and renderers and schemas are built from it.
 - [ ] **Query**: the data structure every backend translates.
 - [ ] **Page**: the rows, groups, aggregates and total that a backend returns.
@@ -162,43 +185,41 @@ Each step ends with its tests and Solon passing, and a review before the next.
 A first sketch of the query, to be settled in this step:
 
 ```clojure
-{:query/search     "launch"
- :query/filter     [:all-of
-                    [:= :status "open"]
-                    [:any-of
-                     [:< :due "2027-01-01"]
-                     [:= :priority "urgent"]]]
- :query/group-by   [:project :status]
- :query/aggregates [{:op :max :field :due}
-                    {:op :sum :field :estimate}]
- :query/sort       [{:field :due :direction :asc}]
+{:query/columns    [:title :status :due]
+ :query/search     "launch"
+ :query/filters    {:status [:any-of [:= "open"] [:= "blocked"]]
+                    :due    [:all-of [:< "2027-02-01"]]}
+ :query/group-by   [{:column :project} {:column :status}]
+ :query/aggregates [{:op :max :column :due}
+                    {:op :sum :column :estimate}]
+ :query/sort       [{:column :due :direction :asc}]
  :query/page       1
  :query/page-size  25}
 ```
 
+Rows are grouped by the column's value. Each grouping is a map, so that options
+such as `:by :month` can be added later.
+
 To settle:
 
-- **How does one control replace its own filter?** When the status column changes
-  from "open" to "done", something must find the old condition in the nested
-  filter. Proposal: `:query/filters`, a map from a name to a filter, where all of
-  them must match. The status column replaces only `:status`, and a filter builder
-  keeps its whole nested filter under one name.
-- **How is "not" written?** Proposal: `:none-of`, beside `:all-of` and `:any-of`.
-- **How are groups ordered, and can dates be grouped by month?** Proposal: each
-  grouping is a map, such as `{:field :due :by :month :direction :desc}`. Ordering
-  groups by an aggregate is left out at first.
-- **Which levels get aggregates?** Proposal: every level, and all matching rows:
-  for each status in a project, for each project, and overall.
-- **Does collapsing a group change the query?** Proposal: no. It adds a class that
-  hides the rows, so a page may show fewer than 25.
+- **Which totals do we show when rows are grouped?** For each innermost group, for
+  each outer group, for all matching rows, or some of these?
+- **What order do groups come in?** Proposal: ascending, unless the query sorts by
+  that column, in which case the groups follow the sort.
+- **What happens to a column's filter when the column is hidden?** Proposal: it
+  stays, and the UI shows that a hidden column is filtered.
+- **How does the server know which groups are collapsed?** Proposal: the client
+  sends the list with each request, beside the query and not in it. The server
+  then draws those groups collapsed, and they never flash open.
 
 Sorting always ends with a unique field. Otherwise, rows with the same due date
 could repeat or go missing between pages.
 
 ### 2. Domain events
 
-- [ ] Events that change the query, such as sort, filter, search, group and page.
-      A new filter, search, grouping or page size goes back to page 1.
+- [ ] Events that change the query, such as columns, sort, filter, search,
+      group and page. A new filter, search, grouping or page size goes back to
+      page 1.
 - [ ] Sending, and the answers: page found, total counted, rejected, failed.
 - [ ] The events between the grid and a backend. This is the extension contract.
 - [ ] The events between the grid and a transport.
