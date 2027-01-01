@@ -14,7 +14,8 @@
 ;; These stay in the browser, which updates the query it holds. None of them sends
 ;; anything. That is what `send` is for.
 
-;; The user clicked the Due heading.
+;; The user clicked the Due heading. The event does not say what the new sort is. A
+;; bthread decides that, because it knows the current sort.
 (def sort-toggled
   {:type :grid/sort-toggled :grid/id "my-tasks" :column :due})
 
@@ -106,6 +107,12 @@
    :view       example-views/tasks
    :query      example-queries/filtered-by-exclusion})
 
+;; The browser has sent request 8, so nobody needs the answer to request 7. This only
+;; saves the database some work, and a backend that cannot cancel may ignore it. The
+;; answer may already be on its way, so the browser still checks each `:request-id`.
+(def cancel-query!
+  {:type :grid/cancel-query! :grid/id "my-tasks" :request-id 7})
+
 ;; ---------------------------------------------------------------------------
 ;; The backend answers
 
@@ -171,6 +178,7 @@
    query-submitted
    query-rejected
    run-query!
+   cancel-query!
    query-succeeded
    query-failed
    total-counted

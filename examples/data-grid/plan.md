@@ -193,9 +193,29 @@ only the contract. Each backend's own tests check its results.
 ### Results for an old query are never shown
 
 Typing `re`, then `rep`, sends two requests, and the first may be answered last.
-Each request has an ID. The client ignores answers to any but the latest, and
-cancels the request it replaces. The server then cancels the database query if
-it can.
+Each request has an ID, and the client ignores answers to any but the latest. No
+event is needed for that: the bthread that applies the answers knows the latest ID.
+
+The client also cancels the request it replaces, with `:grid/cancel-query!`, so that
+the database can stop early. That only saves work. The old answer may already be on
+its way, so the ID is still checked.
+
+### Bthreads decide what a click on a heading does
+
+`:grid/sort-toggled` says only which column was clicked. A bthread knows the current
+sort, and works out the next one. Clicking a column sorts it ascending, then
+descending, then not at all. A newly clicked column is added after those already
+sorted:
+
+```
+click Due         due ascending
+click Estimate    due ascending, then estimate ascending
+click Estimate    due ascending, then estimate descending
+click Due         due descending, then estimate descending
+click Due         estimate descending
+```
+
+A grid that should sort by one column at a time can use a different bthread.
 
 ### Bthreads describe IO, and handlers do it
 
@@ -278,13 +298,13 @@ handlers.
 - [x] The event that carries the drawn HTML.
 - [x] A Malli schema for each event (`schema.clj`), with examples
       (`example_events.clj`).
-- [ ] Cancelling a request that a newer one replaces.
-- [ ] Sorting by a second column. A query can hold it, but no event asks for it yet.
+- [x] Cancelling a request that a newer one replaces.
 
 ### 4. Happy paths
 
 - [ ] One scenario for each: first load, sort, filter, search, group, aggregate,
       change page, change page size, clear filters.
+- [ ] Sort by a second column, and stop sorting by the first.
 - [ ] A new filter, search, grouping or page size goes back to page 1.
 - [ ] A model check of the client and server bthreads together, with stand-ins for
       the user, the backend and the transport.

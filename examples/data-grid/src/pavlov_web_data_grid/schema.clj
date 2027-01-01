@@ -144,6 +144,9 @@
          [:grid/query-rejected      request-event [:problems [:sequential [:map [:problem :keyword]]]]]
          [:grid/run-query!          request-event [:view view] [:query query]]
 
+         ;; A newer request has replaced this one.
+         [:grid/cancel-query!       request-event]
+
          ;; The backend answers.
          [:grid/query-succeeded     request-event [:result result]]
          [:grid/query-failed        request-event [:reason :keyword]]
