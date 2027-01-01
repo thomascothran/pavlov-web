@@ -228,8 +228,10 @@ To settle:
   A map from path to values would not survive Squint, where map keys become
   strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.
 
-Groups are in ascending order, unless the query sorts by the grouped column. Then
-they follow that sort.
+A grouped column is sorted like any other. The only difference is that it comes
+first in the sort, which keeps each group's rows together across pages. Grouped by
+project and sorted by due date, the SQL is `ORDER BY project, due, id`. If the user
+sorts project descending, it is `ORDER BY project DESC, id`.
 
 Sorting always ends with a unique field. Otherwise, rows with the same due date
 could repeat or go missing between pages.
