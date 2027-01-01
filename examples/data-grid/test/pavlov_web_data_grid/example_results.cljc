@@ -17,7 +17,8 @@
     {:title "Choose a host" :project "Website redesign" :status "done" :due "2027-02-10"}
     ;; This task has no due date. The value is nil, and the key is still there.
     {:title "Fix login" :project "Mobile app" :status "open" :due nil}]
-   ;; How many rows match the query, on all pages.
+   ;; How many rows match the query, on all pages. This is optional. See `sorted` and
+   ;; `filtered`.
    :result/total      3
    ;; The calculated values. See `aggregated`.
    :result/aggregates []})
@@ -33,6 +34,23 @@
   {:result/rows       []
    :result/total      0
    :result/aggregates []})
+
+;; The backend did not count the matching rows, so there is no total.
+(def sorted
+  {:result/rows
+   [{:title "Write copy" :project "Website redesign" :status "open" :due "2027-01-15" :estimate 5}
+    {:title "Pick fonts" :project "Website redesign" :status "open" :due "2027-01-15" :estimate 3}
+    {:title "Fix login" :project "Mobile app" :status "open" :due "2027-01-20" :estimate 8}]
+   :result/aggregates []})
+
+;; The backend estimated the total, because counting every matching row would be slow.
+;; It has its own key, so that an estimate is never shown as an exact number.
+(def filtered
+  {:result/rows
+   [{:title "Write copy" :project "Website redesign" :status "open" :due "2027-01-15"}
+    {:title "Fix login" :project "Mobile app" :status "blocked" :due "2027-01-20"}]
+   :result/estimated-total 12000
+   :result/aggregates      []})
 
 ;; The rows are still a plain list. The backend puts each project's tasks next to
 ;; each other, and the drawing code adds a heading when the project changes.
@@ -123,6 +141,8 @@
   {:normal                 normal
    :another-view           another-view
    :searched               searched
+   :sorted                 sorted
+   :filtered               filtered
    :grouped                grouped
    :grouped-by-two-columns grouped-by-two-columns
    :aggregated             aggregated

@@ -167,7 +167,8 @@ Each step ends with its tests and Solon passing, and a review before the next.
 ### 1. Query model
 
 - [x] **Query**: the data structure every backend translates.
-- [x] **Result**: the rows, total and aggregates that every backend returns.
+- [x] **Result**: the rows and aggregates that every backend returns, and the total if
+      it has one.
 - [x] Malli schemas for both (`schema.clj`), with examples of each. Queries are also
       tested as Squint sends them.
 
@@ -176,6 +177,9 @@ Rows are a plain list, even when they are grouped. The work is split:
 - The backend sorts by the grouped columns first, and calculates the aggregates. It
   has to, because only it sees the rows on other pages.
 - One shared function on the server turns the list into groups for every renderer.
+
+A backend can give an exact total, an estimate, or neither, because counting every
+matching row can be slow, for example in Postgres. The UI must work without a total.
 
 Aggregates are not a map from path to values, because Squint turns map keys into
 strings: `["Website redesign" "open"]` becomes `"Website redesign,open"`.

@@ -127,12 +127,13 @@
     :result/rows       [{"title" "Write copy"}]
     :result/total      -1
     :result/total      nil
+    :result/estimated-total -1
     ;; A map, a path that is not a vector, and a path with no values
     :result/aggregates {["Website redesign"] [30]}
     :result/aggregates [["Website redesign" [30]]]
     :result/aggregates [[["Website redesign"]]]))
 
-(deftest a-result-needs-every-key
-  (doseq [part (keys example-result/normal)]
+(deftest a-result-needs-rows-and-aggregates
+  (doseq [part [:result/rows :result/aggregates]]
     (testing part
       (is (not (valid-result? (dissoc example-result/normal part)))))))
